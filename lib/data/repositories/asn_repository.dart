@@ -34,20 +34,37 @@ class AsnRepository {
   /// Get current user's ASN profile
   ///
   /// Fetches the ASN profile for the currently logged-in user
-  /// Assumes the user object from /users/profile contains asnId
+  /// Uses the asn object from /users/profile which already contains full ASN data
   Future<AsnModel?> getCurrentUserAsn() async {
     try {
       final userProfile = await _apiService.getProfile();
       final userData = userProfile['data'] ?? userProfile;
 
-      // Check if user has an asnId
+      print('DEBUG AsnRepository.getCurrentUserAsn: Got user profile');
+      print('   User data keys: ${userData.keys.toList()}');
+      print('   Has asnId: ${userData.containsKey('asnId')}');
+      print('   Has asn: ${userData.containsKey('asn')}');
+
+      // Check if user has an asn object (contains full ASN data)
+      if (userData['asn'] != null && userData['asn'] is Map) {
+        print('DEBUG AsnRepository: Using asn object from user profile');
+        final asnData = Map<String, dynamic>.from(userData['asn']);
+        print('   ASN data keys: ${asnData.keys.toList()}');
+        print('   ASN instansiId: ${asnData['instansiId']}');
+        return AsnModel.fromJson(asnData);
+      }
+
+      // Fallback: if asn object is not present, try using asnId
       final asnId = userData['asnId'];
       if (asnId == null) {
+        print('DEBUG AsnRepository: No asn or asnId found, user is not an ASN');
         return null; // User is not an ASN (might be admin)
       }
 
+      print('DEBUG AsnRepository: Falling back to getAsnById($asnId)');
       return await getAsnById(asnId.toString());
     } catch (e) {
+      print('ERROR AsnRepository.getCurrentUserAsn: $e');
       throw Exception('Failed to fetch current user ASN profile: $e');
     }
   }

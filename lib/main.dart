@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:provider/provider.dart';
 import 'core/theme/app_colors.dart';
@@ -8,8 +9,15 @@ import 'logic/activity_provider.dart';
 import 'logic/asn_provider.dart'; // NEW: import AsnProvider
 import 'logic/validator_provider.dart';
 import 'ui/features/auth/splash_screen.dart';
+import 'core/services/notification_service.dart'; // <-- added import
 
 void main() {
+  debugPrint('');
+  debugPrint('🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀');
+  debugPrint('🚀    APP STARTING - LOGGING ENABLED     🚀');
+  debugPrint('🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀');
+  debugPrint('');
+
   final apiService = ApiService();
 
   runApp(
@@ -109,6 +117,7 @@ class ProductivityApp extends StatelessWidget {
         ),
         shadowColor: AppColors.shadow,
       ),
+      scaffoldMessengerKey: NotificationService.scaffoldMessengerKey, // <-- attach global messenger key
       home: const SplashScreen(),
     );
   }

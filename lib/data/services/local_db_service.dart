@@ -18,14 +18,16 @@ class LocalDatabaseService {
     final dbPath = await getDatabasesPath();
     final path = join(dbPath, filePath);
 
-    return await openDatabase(path, version: 1, onCreate: _createDB);
+    // Bump version to 5 to add expires_at column for verification deadline
+    return await openDatabase(path, version: 5, onCreate: _createDB, onUpgrade: _upgradeDB);
   }
 
   Future<void> _createDB(Database db, int version) async {
-    // We store all fields plus 'is_synced'
+    // We store all fields plus 'is_synced' and a server_id mapping
     await db.execute('''
       CREATE TABLE activities (
         id TEXT PRIMARY KEY,
+        server_id TEXT,
         workPlanId TEXT,
         title TEXT,
         rhk TEXT,
@@ -41,9 +43,47 @@ class LocalDatabaseService {
         location TEXT,
         notes TEXT,
         duration INTEGER,
-        is_synced INTEGER
+        is_synced INTEGER,
+        rejection_reason TEXT,
+        expires_at TEXT
       )
     ''');
+    // Create indexes for common query patterns
+    await db.execute('CREATE INDEX idx_synced ON activities(is_synced)');
+    await db.execute('CREATE INDEX idx_start_time ON activities(start_time DESC)');
+  }
+
+  // Handle DB upgrades (v1 -> v2: add server_id), (v2 -> v3: add rejection_reason), (v3 -> v4: add indexes)
+  Future<void> _upgradeDB(Database db, int oldVersion, int newVersion) async {
+    if (oldVersion < 2) {
+      try {
+        await db.execute('ALTER TABLE activities ADD COLUMN server_id TEXT;');
+      } catch (e) {
+        print('LocalDB upgrade v1->v2: $e');
+      }
+    }
+    if (oldVersion < 3) {
+      try {
+        await db.execute('ALTER TABLE activities ADD COLUMN rejection_reason TEXT;');
+      } catch (e) {
+        print('LocalDB upgrade v2->v3: $e');
+      }
+    }
+    if (oldVersion < 4) {
+      try {
+        await db.execute('CREATE INDEX IF NOT EXISTS idx_synced ON activities(is_synced)');
+        await db.execute('CREATE INDEX IF NOT EXISTS idx_start_time ON activities(start_time DESC)');
+      } catch (e) {
+        print('LocalDB upgrade v3->v4 (indexes): $e');
+      }
+    }
+    if (oldVersion < 5) {
+      try {
+        await db.execute('ALTER TABLE activities ADD COLUMN expires_at TEXT;');
+      } catch (e) {
+        print('LocalDB upgrade v4->v5 (expires_at): $e');
+      }
+    }
   }
 
   // 1. Insert or Update Activity
@@ -51,6 +91,8 @@ class LocalDatabaseService {
     final db = await instance.database;
     final data = <String, dynamic>{
       'id': activity.id,
+      // Persist server_id if available
+      'server_id': activity.serverId,
       'workPlanId': activity.workPlanId,
       'title': activity.title,
       'rhk': activity.rhk,
@@ -67,6 +109,8 @@ class LocalDatabaseService {
       'notes': activity.notes,
       'duration': activity.duration,
       'is_synced': isSynced ? 1 : 0,
+      'rejection_reason': activity.rejectionReason,
+      'expires_at': activity.expiresAt?.toIso8601String(),
     };
 
     await db.insert(
@@ -90,5 +134,17 @@ class LocalDatabaseService {
     final result = await db.query('activities', where: 'is_synced = ?', whereArgs: [0]);
 
     return result.map((json) => ActivityModel.fromJson(json)).toList();
+  }
+
+  // 4. Delete activity by id
+  Future<void> deleteActivity(String id) async {
+    final db = await instance.database;
+    await db.delete('activities', where: 'id = ?', whereArgs: [id]);
+  }
+
+  // 5. Delete all activities (useful for tests or logout)
+  Future<void> deleteAllActivities() async {
+    final db = await instance.database;
+    await db.delete('activities');
   }
 }

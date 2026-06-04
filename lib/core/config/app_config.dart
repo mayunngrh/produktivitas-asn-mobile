@@ -5,8 +5,12 @@ class AppConfig {
   static const Environment environment = Environment.production;
 
   // Base URLs
-  static const String productionBaseUrl = 'https://produktivitas-asn-production.up.railway.app';
+  // static const String productionBaseUrl = 'https://produktivitas-asn-production.up.railway.app';
+  static const String productionBaseUrl = 'https://diaproasn.morowaliutarakab.go.id/api';
   static const String developmentBaseUrl = 'http://localhost:3000';
+
+  // Object Storage Base URL (replaces Cloudinary)
+  static const String storageBaseUrl = 'https://storageproasn.morowaliutarakab.go.id';
 
   // Get current base URL based on environment
   static String get baseUrl {
@@ -19,7 +23,7 @@ class AppConfig {
   }
 
   // API Timeout settings
-  static const Duration connectTimeout = Duration(seconds: 30);
+  static const Duration connectTimeout = Duration(seconds: 60);
   static const Duration receiveTimeout = Duration(seconds: 30);
 
   // File Upload Settings

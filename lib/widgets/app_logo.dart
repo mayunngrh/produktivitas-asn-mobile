@@ -24,6 +24,8 @@ class AppLogo extends StatelessWidget {
             child: Image.network(
               _logoUrl,
               fit: BoxFit.cover,
+              cacheWidth: 200,
+              cacheHeight: 200,
               errorBuilder: (_, __, ___) => Center(
                 child: Icon(Icons.show_chart_rounded, color: AppColors.primary, size: size * 0.4),
               ),

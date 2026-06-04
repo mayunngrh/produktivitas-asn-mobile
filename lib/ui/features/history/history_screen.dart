@@ -11,11 +11,12 @@ class HistoryScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // 1. Get only DONE activities
-    final allActivities = context.watch<ActivityProvider>().activities;
-    final historyItems = allActivities
-        .where((a) => a.status == ActivityStatus.done)
-        .toList();
+    // Use Selector to only rebuild when the list of "done" activities changes
+    final historyItems = context.select<ActivityProvider, List<ActivityModel>>(
+      (provider) => provider.activities
+          .where((a) => a.status == ActivityStatus.done)
+          .toList(),
+    );
 
     // 2. Group by Date
     final Map<String, List<ActivityModel>> grouped = {};
@@ -85,43 +86,80 @@ class HistoryScreen extends StatelessWidget {
     if (minutes > 0) timeDisplay += "$minutes Menit";
     if (timeDisplay.isEmpty) timeDisplay = "< 1 Menit";
 
-    return Container(
+    return RepaintBoundary(
+      child: Container(
       margin: const EdgeInsets.only(bottom: 12),
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
         color: const Color(0xFFE3F2FD).withValues(alpha: 0.5), // Very light blue
         borderRadius: BorderRadius.circular(8),
       ),
-      child: Row(
+      child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  DateFormat('dd MMM yyyy').format(activity.startTime), // Sub-date
-                  style: AppTextStyles.bodySmall.copyWith(fontSize: 10),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      DateFormat('dd MMM yyyy').format(activity.startTime), // Sub-date
+                      style: AppTextStyles.bodySmall.copyWith(fontSize: 10),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      activity.title,
+                      style: AppTextStyles.bodyRegular.copyWith(fontWeight: FontWeight.w600),
+                    ),
+                    if (activity.rhk.isNotEmpty) ...[
+                      const SizedBox(height: 4),
+                      Text(activity.rhk, style: AppTextStyles.bodySmall),
+                    ]
+                  ],
                 ),
-                const SizedBox(height: 4),
-                Text(
-                  activity.title,
-                  style: AppTextStyles.bodyRegular.copyWith(fontWeight: FontWeight.w600),
-                ),
-                if (activity.rhk.isNotEmpty) ...[
-                  const SizedBox(height: 4),
-                  Text(activity.rhk, style: AppTextStyles.bodySmall),
-                ]
-              ],
+              ),
+              const SizedBox(width: 12),
+              Text(
+                timeDisplay,
+                style: AppTextStyles.bodyRegular.copyWith(fontWeight: FontWeight.bold),
+              ),
+            ],
+          ),
+          // Verification expiry indicator for in-verification activities
+          if (activity.status == ActivityStatus.inVerification) ...[
+            const SizedBox(height: 8),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+              decoration: BoxDecoration(
+                color: (activity.isVerificationExpired ? Colors.red : Colors.orange).withValues(alpha: 0.1),
+                borderRadius: BorderRadius.circular(4),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    activity.isVerificationExpired ? Icons.warning_amber : Icons.schedule,
+                    size: 14,
+                    color: activity.isVerificationExpired ? Colors.red : Colors.orange,
+                  ),
+                  const SizedBox(width: 4),
+                  Text(
+                    activity.verificationExpiryLabel ?? '',
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w500,
+                      color: activity.isVerificationExpired ? Colors.red : Colors.orange,
+                    ),
+                  ),
+                ],
+              ),
             ),
-          ),
-          const SizedBox(width: 12),
-          Text(
-            timeDisplay,
-            style: AppTextStyles.bodyRegular.copyWith(fontWeight: FontWeight.bold),
-          ),
+          ],
         ],
       ),
+    ),
     );
   }
 }

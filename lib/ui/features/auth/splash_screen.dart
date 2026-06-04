@@ -1,4 +1,7 @@
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+import '../../../logic/auth_provider.dart';
+import '../../main_layout.dart';
 import 'login_screen.dart';
 
 class SplashScreen extends StatefulWidget {
@@ -18,9 +21,6 @@ class _SplashScreenState extends State<SplashScreen> {
   @override
   void initState() {
     super.initState();
-    // Do NOT use context-dependent APIs here (precacheImage needs a valid context that
-    // is safe to access in didChangeDependencies). We'll start _initAndNavigate from
-    // didChangeDependencies which is called after initState and when inherited widgets change.
   }
 
   @override
@@ -45,9 +45,13 @@ class _SplashScreenState extends State<SplashScreen> {
         return;
       });
 
+      // Check for existing session while waiting for splash duration
+      final sessionFuture = _checkAndRestoreSession();
+
       await Future.wait([
         Future.delayed(const Duration(seconds: 2)),
         precacheWithTimeout,
+        sessionFuture,
       ]);
 
       // If network was not available, try precaching the local asset so it's ready to display.
@@ -65,10 +69,34 @@ class _SplashScreenState extends State<SplashScreen> {
     }
 
     if (!mounted) return;
-    Navigator.pushReplacement(
-      context,
-      MaterialPageRoute(builder: (context) => const LoginScreen()),
-    );
+
+    // Navigate based on session restoration result
+    final authProvider = context.read<AuthProvider>();
+    if (authProvider.isAuthenticated) {
+      debugPrint('Splash: Session restored, navigating to MainLayout');
+      Navigator.pushReplacement(
+        context,
+        MaterialPageRoute(builder: (context) => const MainLayout()),
+      );
+    } else {
+      debugPrint('Splash: No session, navigating to LoginScreen');
+      Navigator.pushReplacement(
+        context,
+        MaterialPageRoute(builder: (context) => const LoginScreen()),
+      );
+    }
+  }
+
+  Future<void> _checkAndRestoreSession() async {
+    try {
+      final authProvider = context.read<AuthProvider>();
+      final restored = await authProvider.restoreSession();
+      if (!restored) {
+        debugPrint('Splash: Session restoration failed, will show login');
+      }
+    } catch (e) {
+      debugPrint('Splash: Session check error: $e');
+    }
   }
 
   @override
@@ -108,6 +136,8 @@ class _SplashScreenState extends State<SplashScreen> {
                     ? Image.network(
                         _splashLogoUrl,
                         fit: BoxFit.cover,
+                        cacheWidth: 320,
+                        cacheHeight: 320,
                         errorBuilder: (context, error, stackTrace) {
                           debugPrint('Splash logo load error (network): $error');
                           return Image.asset(_localFallback, fit: BoxFit.cover);

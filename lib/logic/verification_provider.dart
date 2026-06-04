@@ -1,11 +1,9 @@
 import 'package:flutter/material.dart';
 import '../data/models/verification_models.dart';
-import '../data/services/api_service.dart';
 
 class VerificationProvider extends ChangeNotifier {
-  final ApiService _apiService;
 
-  VerificationProvider(this._apiService);
+  VerificationProvider();
 
   List<SubordinateModel> _subordinates = [];
   bool _isLoading = false;

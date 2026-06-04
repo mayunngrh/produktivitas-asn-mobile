@@ -1,9 +1,12 @@
 import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
+import 'package:url_launcher/url_launcher.dart';
 import '../../../data/models/activity_model.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_text_styles.dart';
 import '../../../logic/validator_provider.dart';
+import '../../../core/services/notification_service.dart';
 
 class ValidatorDetailScreen extends StatelessWidget {
   final ActivityModel activity;
@@ -38,6 +41,16 @@ class ValidatorDetailScreen extends StatelessWidget {
             Text('Keterangan', style: AppTextStyles.bodySmall),
             const SizedBox(height: 4),
             Text(activity.description, style: AppTextStyles.bodyRegular),
+            _LocationRow(location: activity.location),
+            const SizedBox(height: 12),
+            Text('Diverifikasi pada', style: AppTextStyles.bodySmall),
+            const SizedBox(height: 4),
+            Text(
+              activity.verifiedAt == null
+                  ? 'Belum diverifikasi'
+                  : DateFormat('dd MMM yyyy, HH:mm').format(activity.verifiedAt!),
+              style: AppTextStyles.bodyRegular,
+            ),
             const SizedBox(height: 20),
             Row(
               children: [
@@ -49,7 +62,7 @@ class ValidatorDetailScreen extends StatelessWidget {
                       await provider.approveActivity(activity.id, reason: reason);
                       if (context.mounted) Navigator.of(context).pop();
                     } catch (e) {
-                      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Gagal: $e')));
+                      NotificationService.showError('Gagal: $e');
                     }
                   },
                   child: const Text('Terima'),
@@ -64,7 +77,7 @@ class ValidatorDetailScreen extends StatelessWidget {
                       await provider.rejectActivity(activity.id, reason: reason);
                       if (context.mounted) Navigator.of(context).pop();
                     } catch (e) {
-                      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Gagal: $e')));
+                      NotificationService.showError('Gagal: $e');
                     }
                   },
                   child: const Text('Tolak'),
@@ -101,5 +114,82 @@ class ValidatorDetailScreen extends StatelessWidget {
         ],
       ),
     );
+  }
+}
+
+/// Renders the activity's clock-in coordinates with a tap-to-open Maps button.
+/// Silently hides itself when the stored value is missing or unparseable so
+/// older records (clocked in before the feature shipped) don't show an empty row.
+class _LocationRow extends StatelessWidget {
+  final String? location;
+  const _LocationRow({required this.location});
+
+  @override
+  Widget build(BuildContext context) {
+    final coords = _parseCoords(location);
+    if (coords == null) return const SizedBox.shrink();
+    final (lat, lng) = coords;
+
+    return Padding(
+      padding: const EdgeInsets.only(top: 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('Lokasi Pengerjaan', style: AppTextStyles.bodySmall),
+          const SizedBox(height: 4),
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+            decoration: BoxDecoration(
+              color: const Color(0xFFF5F5F5),
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: Row(
+              children: [
+                const Icon(Icons.location_on_outlined, size: 18, color: Colors.black54),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    '${lat.toStringAsFixed(6)}, ${lng.toStringAsFixed(6)}',
+                    style: AppTextStyles.bodyRegular,
+                  ),
+                ),
+                TextButton.icon(
+                  onPressed: () => _openInMaps(context, lat, lng),
+                  icon: const Icon(Icons.map_outlined, size: 16),
+                  label: const Text('Lihat di Peta'),
+                  style: TextButton.styleFrom(
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                    minimumSize: Size.zero,
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  static (double, double)? _parseCoords(String? raw) {
+    if (raw == null) return null;
+    final trimmed = raw.trim();
+    if (trimmed.isEmpty) return null;
+    final parts = trimmed.split(',');
+    if (parts.length != 2) return null;
+    final lat = double.tryParse(parts[0].trim());
+    final lng = double.tryParse(parts[1].trim());
+    if (lat == null || lng == null) return null;
+    if (lat < -90 || lat > 90 || lng < -180 || lng > 180) return null;
+    return (lat, lng);
+  }
+
+  Future<void> _openInMaps(BuildContext context, double lat, double lng) async {
+    final uri = Uri.parse('https://www.google.com/maps?q=$lat,$lng');
+    final ok = await launchUrl(uri, mode: LaunchMode.externalApplication);
+    if (!ok && context.mounted) {
+      NotificationService.showError('Tidak dapat membuka peta');
+    }
   }
 }

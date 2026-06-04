@@ -24,6 +24,7 @@ class VerificationActivity {
 
   // Details for the Detail Screen
   final String? rhk;
+  final String? workPlanId; // Add workPlanId to resolve RHK
   final String? description;
   final String? evidenceUrl;
 
@@ -33,6 +34,7 @@ class VerificationActivity {
     required this.date,
     required this.status,
     this.rhk,
+    this.workPlanId,
     this.description,
     this.evidenceUrl,
   });

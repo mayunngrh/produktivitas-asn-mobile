@@ -4,6 +4,7 @@ import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_text_styles.dart';
 import '../../../logic/validator_provider.dart';
 import 'validator_list_screen.dart';
+import '../../../core/services/notification_service.dart';
 
 class ValidatorDashboardScreen extends StatefulWidget {
   const ValidatorDashboardScreen({super.key});
@@ -148,9 +149,9 @@ class _ValidatorDashboardScreenState extends State<ValidatorDashboardScreen> {
       final reason = await _showReasonDialog(allowEmpty: true);
       try {
         await provider.approveActivity(id, reason: reason);
-        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Berhasil menerima aktivitas')));
+        NotificationService.showSuccess('Berhasil menerima aktivitas');
       } catch (e) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Gagal menerima: $e')));
+        NotificationService.showError('Gagal menerima: $e');
       }
     }
   }
@@ -161,9 +162,9 @@ class _ValidatorDashboardScreenState extends State<ValidatorDashboardScreen> {
     if (reason == null) return;
     try {
       await provider.rejectActivity(id, reason: reason);
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Berhasil menolak aktivitas')));
+      NotificationService.showSuccess('Berhasil menolak aktivitas');
     } catch (e) {
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Gagal menolak: $e')));
+      NotificationService.showError('Gagal menolak: $e');
     }
   }
 

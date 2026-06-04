@@ -128,7 +128,7 @@ class VerifierDashboardSection extends StatelessWidget {
               Container(
                 padding: const EdgeInsets.all(8),
                 decoration: BoxDecoration(
-                  color: AppColors.primary.withOpacity(0.1),
+                  color: AppColors.primary.withAlpha((0.1 * 255).round()),
                   shape: BoxShape.circle,
                 ),
                 child: Icon(
@@ -274,6 +274,7 @@ class VerifierDashboardSection extends StatelessWidget {
                 initialStatus: status == 'pending'
                     ? VerificationStatus.pending
                     : VerificationStatus.revision,
+                readOnly: false,
               ),
             ),
           );

@@ -24,11 +24,32 @@ class ProductivityCard extends StatelessWidget {
     final completedDays =
         completedActivitiesThisMonth ?? asnProvider.completedActivitiesThisMonth ?? 0;
 
-    // Productivity = (completed days / 20 working days) * 100
-    // where 20 is the standard working days per month
+    // Get workdays from instansi configuration, fallback to 20 if not available
+    final workdays = asnProvider.workdays ?? 20;
+
+    // DEBUG: Log workdays source and calculation
+    debugPrint('═══════════════════════════════════════');
+    debugPrint('🔵 WORKDAYS DEBUG START');
+    debugPrint('   ASN ID: ${asnProvider.currentAsn?.id}');
+    debugPrint('   Instansi ID: ${asnProvider.currentAsn?.instansiId}');
+    debugPrint('   Instansi Name: ${asnProvider.instansiName}');
+    debugPrint('   Workdays from provider: ${asnProvider.workdays}');
+    debugPrint('   Workdays used in calculation: $workdays');
+    debugPrint('   Completed days this month: $completedDays');
+    debugPrint('   Raw completedActivitiesThisMonth param: $completedActivitiesThisMonth');
+    debugPrint('   Provider completedActivitiesThisMonth: ${asnProvider.completedActivitiesThisMonth}');
+    debugPrint('═══════════════════════════════════════');
+
+    // Productivity = (completed days / workdays) * 100
     final productivity = completedDays > 0
-        ? (completedDays / 20) * 100
+        ? (completedDays / workdays) * 100
         : 0.0;
+
+    // DEBUG: Log productivity calculation
+    debugPrint('🔵 PRODUCTIVITY CALCULATION:');
+    debugPrint('   Formula: ($completedDays / $workdays) * 100');
+    debugPrint('   Result: ${productivity.toStringAsFixed(2)}%');
+    debugPrint('═══════════════════════════════════════');
 
     final now = DateTime.now();
     final monthName = _getIndonesianMonth(now.month);

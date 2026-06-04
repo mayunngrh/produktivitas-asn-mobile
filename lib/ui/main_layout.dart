@@ -14,13 +14,25 @@ class MainLayout extends StatefulWidget {
 
 class _MainLayoutState extends State<MainLayout> {
   int _currentIndex = 0;
+  final GlobalKey<DashboardScreenState> _dashboardKey =
+      GlobalKey<DashboardScreenState>();
 
-  final List<Widget> _pages = [
-    const DashboardScreen(),
+  late final List<Widget> _pages = [
+    DashboardScreen(key: _dashboardKey),
     const ActivityListScreen(),
     const HistoryScreen(),
     const ProfileScreen(),
   ];
+
+  void _onTabTapped(int index) {
+    final previousIndex = _currentIndex;
+    setState(() => _currentIndex = index);
+    // Re-pull dashboard aggregates whenever the user returns to the Home tab,
+    // so rankings / stats reflect actions taken on other tabs.
+    if (index == 0 && previousIndex != 0) {
+      _dashboardKey.currentState?.refreshDashboard();
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -38,7 +50,7 @@ class _MainLayoutState extends State<MainLayout> {
         ),
         child: BottomNavigationBar(
           currentIndex: _currentIndex,
-          onTap: (index) => setState(() => _currentIndex = index),
+          onTap: _onTabTapped,
           type: BottomNavigationBarType.fixed,
           backgroundColor: Colors.white,
           selectedItemColor: AppColors.primary,

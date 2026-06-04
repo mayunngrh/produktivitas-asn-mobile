@@ -4,6 +4,8 @@ import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_text_styles.dart';
 import '../../../data/models/verification_models.dart';
 import '../../../logic/verification_provider.dart';
+import '../../../logic/activity_provider.dart';
+import '../../../core/services/notification_service.dart';
 
 class VerificationDetailScreen extends StatelessWidget {
   final VerificationActivity activity;
@@ -33,7 +35,21 @@ class VerificationDetailScreen extends StatelessWidget {
 
             const SizedBox(height: 16),
             _buildLabel("Rencana Hasil Kerja"),
-            _buildReadOnlyField(activity.rhk ?? "-"),
+            Consumer<ActivityProvider>(
+              builder: (context, activityProvider, child) {
+                String rhk = activity.rhk ?? '';
+                
+                // If rhk is empty, try to resolve from workPlanId
+                if (rhk.isEmpty && activity.workPlanId != null && activity.workPlanId!.isNotEmpty) {
+                  final workPlan = activityProvider.getWorkPlanById(activity.workPlanId!);
+                  if (workPlan != null) {
+                    rhk = workPlan.workPlan;
+                  }
+                }
+                
+                return _buildReadOnlyField(rhk.isNotEmpty ? rhk : "Tidak tersedia");
+              },
+            ),
 
             const SizedBox(height: 16),
             _buildLabel("Keterangan"),
@@ -129,12 +145,11 @@ class VerificationDetailScreen extends StatelessWidget {
     final success = await context.read<VerificationProvider>().verifyActivity(activity.id, isApprove);
     if (success && context.mounted) {
       Navigator.pop(context); // Go back to list
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(isApprove ? "Aktivitas diterima" : "Aktivitas ditolak"),
-          backgroundColor: isApprove ? Colors.green : Colors.red,
-        ),
-      );
+      if (isApprove) {
+        NotificationService.showSuccess('Aktivitas diterima');
+      } else {
+        NotificationService.showError('Aktivitas ditolak');
+      }
     }
   }
 }

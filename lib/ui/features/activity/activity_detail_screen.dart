@@ -3,9 +3,12 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:intl/intl.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:file_picker/file_picker.dart';
+import 'package:syncfusion_flutter_pdfviewer/pdfviewer.dart';
 import '../../../logic/activity_provider.dart';
 import '../../../data/models/activity_model.dart';
 import '../../../core/theme/app_colors.dart';
+import '../../../core/services/notification_service.dart';
 
 class ActivityDetailScreen extends StatefulWidget {
   final ActivityModel activity;
@@ -22,30 +25,99 @@ class ActivityDetailScreen extends StatefulWidget {
 class _ActivityDetailScreenState extends State<ActivityDetailScreen> {
   final _picker = ImagePicker();
   bool _isUploading = false;
+  bool _isLoadingRejectionReason = false;
+  ActivityModel? _currentActivity;
+
+  @override
+  void initState() {
+    super.initState();
+    _currentActivity = widget.activity;
+    _ensureRejectionReasonLoaded();
+  }
+
+  Future<void> _ensureRejectionReasonLoaded() async {
+    if (_currentActivity == null) return;
+
+    final needsReason = (_currentActivity!.status == ActivityStatus.rejected ||
+            _currentActivity!.status == ActivityStatus.cancelled) &&
+        (_currentActivity!.rejectionReason == null ||
+            _currentActivity!.rejectionReason!.trim().isEmpty);
+
+    if (!needsReason) {
+      print('DEBUG _ensureRejectionReasonLoaded (detail screen): No need to fetch reason (status=${_currentActivity!.status}, reason="${_currentActivity!.rejectionReason}")');
+      return;
+    }
+
+    if (_isLoadingRejectionReason) {
+      print('DEBUG _ensureRejectionReasonLoaded (detail screen): Already loading, skipping');
+      return;
+    }
+
+    print('DEBUG _ensureRejectionReasonLoaded (detail screen): Starting fetch for activityId=${_currentActivity!.id}');
+    setState(() => _isLoadingRejectionReason = true);
+
+    try {
+      final provider = context.read<ActivityProvider>();
+      final refreshed = await provider.getActivity(_currentActivity!.id);
+      print('DEBUG _ensureRejectionReasonLoaded (detail screen): Got refreshed activity id=${refreshed?.id}, reason="${refreshed?.rejectionReason}"');
+
+      if (!mounted) return;
+
+      if (refreshed != null) {
+        setState(() {
+          _currentActivity = refreshed;
+          _isLoadingRejectionReason = false;
+        });
+        print('DEBUG _ensureRejectionReasonLoaded (detail screen): Updated _currentActivity with reason');
+      } else {
+        setState(() => _isLoadingRejectionReason = false);
+        print('DEBUG _ensureRejectionReasonLoaded (detail screen): No refreshed activity returned');
+      }
+    } catch (e) {
+      print('DEBUG _ensureRejectionReasonLoaded (detail screen) error: $e');
+      if (mounted) setState(() => _isLoadingRejectionReason = false);
+    }
+  }
 
   Future<void> _uploadEvidence() async {
     try {
-      final XFile? pickedFile = await _picker.pickImage(
-        source: ImageSource.camera,
-        maxWidth: 1920,
-        maxHeight: 1080,
-        imageQuality: 85,
+      // Ask user to choose source
+      final choice = await showModalBottomSheet<String?>(
+        context: context,
+        builder: (c) => SafeArea(
+          child: Wrap(
+            children: [
+              ListTile(leading: const Icon(Icons.camera_alt), title: const Text('Kamera'), onTap: () => Navigator.of(c).pop('camera')),
+              ListTile(leading: const Icon(Icons.photo_library), title: const Text('Galeri'), onTap: () => Navigator.of(c).pop('gallery')),
+              ListTile(leading: const Icon(Icons.attach_file), title: const Text('Pilih File'), onTap: () => Navigator.of(c).pop('file')),
+            ],
+          ),
+        ),
       );
 
-      if (pickedFile == null) return;
+      if (choice == null) return;
 
-      final file = File(pickedFile.path);
+      File? file;
+
+      if (choice == 'camera') {
+        final XFile? pickedFile = await _picker.pickImage(source: ImageSource.camera, maxWidth: 1920, maxHeight: 1080, imageQuality: 85);
+        if (pickedFile != null) file = File(pickedFile.path);
+      } else if (choice == 'gallery') {
+        final XFile? pickedFile = await _picker.pickImage(source: ImageSource.gallery, maxWidth: 1920, maxHeight: 1080, imageQuality: 85);
+        if (pickedFile != null) file = File(pickedFile.path);
+      } else if (choice == 'file') {
+        final res = await FilePicker.platform.pickFiles(type: FileType.custom, allowedExtensions: ['pdf','doc','docx','xls','xlsx','jpg','jpeg','png']);
+        if (res != null && res.files.isNotEmpty && res.files.first.path != null) file = File(res.files.first.path!);
+      }
+
+      if (file == null) return;
+
       final fileSize = await file.length();
 
       // Check file size (max 10MB)
       if (fileSize > 10 * 1024 * 1024) {
         if (!mounted) return;
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Ukuran file maksimal 10MB'),
-            backgroundColor: Colors.orange,
-          ),
-        );
+        NotificationService.showInfo('Ukuran file maksimal 10MB');
         return;
       }
 
@@ -59,30 +131,15 @@ class _ActivityDetailScreenState extends State<ActivityDetailScreen> {
       if (!mounted) return;
 
       if (result != null) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Bukti berhasil diunggah!'),
-            backgroundColor: Colors.green,
-          ),
-        );
+        NotificationService.showSuccess('Bukti berhasil diunggah!');
         setState(() {}); // Refresh UI
       } else {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(provider.error ?? 'Gagal mengunggah bukti'),
-            backgroundColor: Colors.red,
-          ),
-        );
+        NotificationService.showError(provider.error ?? 'Gagal mengunggah bukti');
       }
     } catch (e) {
       setState(() => _isUploading = false);
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('Error: $e'),
-          backgroundColor: Colors.red,
-        ),
-      );
+      NotificationService.showError('Error: $e');
     }
   }
 
@@ -139,15 +196,32 @@ class _ActivityDetailScreenState extends State<ActivityDetailScreen> {
                 ),
               ],
             ),
-            if (widget.activity.evidencePath != null)
+            // If evidence is a PDF (local path or network), use PDF viewer
+            if (_isPdfEvidence(widget.activity.evidencePath, widget.activity.evidenceUrl))
+              // Show local file if available, otherwise network
+              if (widget.activity.evidencePath != null)
+                SizedBox(
+                  height: 600,
+                  child: SfPdfViewer.file(File(widget.activity.evidencePath!)),
+                )
+              else
+                SizedBox(
+                  height: 600,
+                  child: SfPdfViewer.network(widget.activity.evidenceUrl!),
+                )
+            else if (widget.activity.evidencePath != null && _isImageEvidence(widget.activity.evidencePath))
               Image.file(
                 File(widget.activity.evidencePath!),
                 fit: BoxFit.contain,
+                cacheWidth: 800,
+                cacheHeight: 800,
               )
-            else if (widget.activity.evidenceUrl != null)
+            else if (widget.activity.evidenceUrl != null && _isImageEvidence(widget.activity.evidenceUrl))
               Image.network(
                 widget.activity.evidenceUrl!,
                 fit: BoxFit.contain,
+                cacheWidth: 800,
+                cacheHeight: 800,
                 loadingBuilder: (context, child, loadingProgress) {
                   if (loadingProgress == null) return child;
                   return const Center(
@@ -160,12 +234,25 @@ class _ActivityDetailScreenState extends State<ActivityDetailScreen> {
                     child: Text('Gagal memuat bukti'),
                   );
                 },
+              )
+            else
+              Padding(
+                padding: const EdgeInsets.all(16.0),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Icon(Icons.insert_drive_file, size: 48),
+                    const SizedBox(height: 12),
+                    Text((widget.activity.evidencePath ?? widget.activity.evidenceUrl ?? '').split('/').last),
+                  ],
+                ),
               ),
           ],
         ),
       ),
     );
   }
+
 
   @override
   Widget build(BuildContext context) {
@@ -183,6 +270,7 @@ class _ActivityDetailScreenState extends State<ActivityDetailScreen> {
         title: const Text('Detail Aktivitas'),
         backgroundColor: AppColors.primaryBlue,
         foregroundColor: Colors.white,
+        // No direct edit icon in the detail appbar; editing is performed by tapping the activity card from list.
       ),
       body: SingleChildScrollView(
         child: Column(
@@ -192,7 +280,7 @@ class _ActivityDetailScreenState extends State<ActivityDetailScreen> {
             Container(
               width: double.infinity,
               padding: const EdgeInsets.all(16),
-              color: statusColor.withOpacity(0.1),
+              color: statusColor.withAlpha((0.1 * 255).round()),
               child: Row(
                 children: [
                   Icon(
@@ -213,20 +301,87 @@ class _ActivityDetailScreenState extends State<ActivityDetailScreen> {
                             fontWeight: FontWeight.bold,
                           ),
                         ),
-                        // if (isInProgress)
-                        //   Text(
-                        //     'Durasi: ${_formatDuration(currentActivity.getDuration)}',
-                        //     style: TextStyle(
-                        //       color: statusColor,
-                        //       fontSize: 14,
-                        //     ),
-                        //   ),
+                        if (isInProgress)
+                          Text(
+                            'Durasi: ${_formatDuration(currentActivity.getDuration)}',
+                            style: TextStyle(
+                              color: statusColor,
+                              fontSize: 14,
+                            ),
+                          ),
                       ],
                     ),
                   ),
                 ],
               ),
             ),
+
+            // Rejection/Cancellation Reason Banner (if applicable)
+            if ((_currentActivity?.status == ActivityStatus.rejected ||
+                 _currentActivity?.status == ActivityStatus.cancelled))
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(16),
+                color: Colors.red[50],
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Icon(
+                          Icons.error_outline,
+                          color: Colors.red[700],
+                          size: 24,
+                        ),
+                        const SizedBox(width: 12),
+                        Text(
+                          _currentActivity?.status == ActivityStatus.rejected
+                              ? 'Alasan Penolakan'
+                              : 'Alasan Pembatalan',
+                          style: TextStyle(
+                            color: Colors.red[700],
+                            fontSize: 16,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(color: Colors.red[200]!),
+                      ),
+                      child: _isLoadingRejectionReason
+                          ? Row(
+                              children: const [
+                                SizedBox(
+                                  width: 16,
+                                  height: 16,
+                                  child: CircularProgressIndicator(strokeWidth: 2),
+                                ),
+                                SizedBox(width: 10),
+                                Text('Memuat alasan penolakan...'),
+                              ],
+                            )
+                          : Text(
+                              (_currentActivity?.rejectionReason != null &&
+                                      _currentActivity!.rejectionReason!.trim().isNotEmpty)
+                                  ? _currentActivity!.rejectionReason!
+                                  : 'Alasan penolakan belum tersedia.',
+                              style: TextStyle(
+                                fontSize: 14,
+                                color: Colors.grey[800],
+                                height: 1.5,
+                              ),
+                            ),
+                    ),
+                  ],
+                ),
+              ),
 
             // Main Info Section
             Padding(
@@ -244,7 +399,7 @@ class _ActivityDetailScreenState extends State<ActivityDetailScreen> {
                   const SizedBox(height: 24),
 
                   // Time Info
-                  _buildSectionTitle('Waktu'),
+                  _buildSectionTitle('Waktu Aktivitas'),
                   const SizedBox(height: 8),
                   _buildInfoRow(
                     Icons.login,
@@ -260,12 +415,12 @@ class _ActivityDetailScreenState extends State<ActivityDetailScreen> {
                       DateFormat('dd MMM yyyy, HH:mm')
                           .format(currentActivity.endTime!),
                     ),
-                    // const SizedBox(height: 8),
-                    // _buildInfoRow(
-                    //   Icons.timer,
-                    //   'Durasi',
-                    //   _formatDuration(currentActivity.getDuration),
-                    // ),
+                    const SizedBox(height: 8),
+                    _buildInfoRow(
+                      Icons.timer,
+                      'Durasi',
+                      _formatDuration(currentActivity.getDuration),
+                    ),
                   ],
                   const SizedBox(height: 24),
 
@@ -332,25 +487,64 @@ class _ActivityDetailScreenState extends State<ActivityDetailScreen> {
                           children: [
                             ClipRRect(
                               borderRadius: BorderRadius.circular(8),
-                              child: currentActivity.evidencePath != null
-                                  ? Image.file(
-                                      File(currentActivity.evidencePath!),
+                              child: Builder(builder: (context) {
+                                // Determine if evidence is an image or a non-image (e.g., PDF)
+                                final local = currentActivity.evidencePath;
+                                final url = currentActivity.evidenceUrl;
+                                bool isImage = false;
+                                if (local != null) {
+                                  final lp = local.toLowerCase();
+                                  isImage = lp.endsWith('.jpg') || lp.endsWith('.jpeg') || lp.endsWith('.png');
+                                } else if (url != null) {
+                                  final lu = url.toLowerCase();
+                                  isImage = lu.endsWith('.jpg') || lu.endsWith('.jpeg') || lu.endsWith('.png');
+                                }
+
+                                if (isImage) {
+                                  if (local != null) {
+                                    return Image.file(
+                                      File(local),
                                       width: double.infinity,
                                       height: 200,
                                       fit: BoxFit.cover,
-                                    )
-                                  : Image.network(
-                                      currentActivity.evidenceUrl!,
-                                      width: double.infinity,
-                                      height: 200,
-                                      fit: BoxFit.cover,
-                                      errorBuilder:
-                                          (context, error, stackTrace) {
-                                        return const Center(
-                                          child: Text('Gagal memuat bukti'),
-                                        );
-                                      },
-                                    ),
+                                      cacheWidth: 400,
+                                      cacheHeight: 400,
+                                    );
+                                  }
+                                  return Image.network(
+                                    url!,
+                                    width: double.infinity,
+                                    height: 200,
+                                    fit: BoxFit.cover,
+                                    cacheWidth: 400,
+                                    cacheHeight: 400,
+                                    errorBuilder: (context, error, stackTrace) {
+                                      return const Center(child: Text('Gagal memuat bukti'));
+                                    },
+                                  );
+                                }
+
+                                // Non-image file (PDF, DOC, etc.) — show a file tile with icon and filename
+                                final displayName = (local ?? url ?? '').split('/').last;
+                                return Container(
+                                  padding: const EdgeInsets.all(12),
+                                  color: Colors.grey[100],
+                                  child: Row(
+                                    children: [
+                                      const Icon(Icons.insert_drive_file, size: 48, color: Colors.grey),
+                                      const SizedBox(width: 12),
+                                      Expanded(
+                                        child: Text(
+                                          displayName.isNotEmpty ? displayName : 'Bukti',
+                                          style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+                                          overflow: TextOverflow.ellipsis,
+                                        ),
+                                      ),
+                                      const SizedBox(width: 8),
+                                    ],
+                                  ),
+                                );
+                              }),
                             ),
                             Positioned(
                               bottom: 8,
@@ -405,6 +599,24 @@ class _ActivityDetailScreenState extends State<ActivityDetailScreen> {
     );
   }
 
+  // Format duration from Duration object (computed from startTime/endTime)
+  String _formatDuration(Duration d) {
+    final totalSeconds = d.inSeconds;
+    if (totalSeconds <= 0) return '< 1 Menit';
+    final hours = totalSeconds ~/ 3600;
+    final mins = (totalSeconds % 3600) ~/ 60;
+    final secs = totalSeconds % 60;
+    if (hours > 0 && mins > 0) {
+      return '$hours jam $mins menit';
+    } else if (hours > 0) {
+      return '$hours jam';
+    } else if (mins > 0) {
+      return '$mins menit';
+    } else {
+      return '$secs detik';
+    }
+  }
+
   Widget _buildSectionTitle(String title) {
     return Text(
       title,
@@ -446,13 +658,25 @@ class _ActivityDetailScreenState extends State<ActivityDetailScreen> {
     );
   }
 
-  String _formatDuration(Duration duration) {
-    final hours = duration.inHours;
-    final minutes = duration.inMinutes.remainder(60);
-    if (hours > 0) {
-      return '$hours jam $minutes menit';
+
+  // Helper: detect if the evidence is a PDF by extension or by URL
+  static bool _isPdfEvidence(String? localPath, String? url) {
+    final pdfExtensions = ['.pdf'];
+    if (localPath != null) {
+      final lower = localPath.toLowerCase();
+      return pdfExtensions.any((ext) => lower.endsWith(ext));
     }
-    return '$minutes menit';
+    if (url != null) {
+      final lower = url.toLowerCase();
+      return pdfExtensions.any((ext) => lower.endsWith(ext));
+    }
+    return false;
+  }
+
+  // Helper: detect if the evidence is an image by extension
+  static bool _isImageEvidence(String? path) {
+    if (path == null) return false;
+    final lower = path.toLowerCase();
+    return lower.endsWith('.jpg') || lower.endsWith('.jpeg') || lower.endsWith('.png') || lower.endsWith('.gif') || lower.endsWith('.webp') || lower.endsWith('.bmp');
   }
 }
-

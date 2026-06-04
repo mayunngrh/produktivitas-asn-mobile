@@ -141,7 +141,7 @@ class AuthProvider extends ChangeNotifier {
       _setLoading(false);
       return true;
     } catch (e) {
-      _handleError("Login Failed", e);
+      _handleError("username/password salah", e);
       _setLoading(false);
       return false;
     }
@@ -228,5 +228,43 @@ class AuthProvider extends ChangeNotifier {
     _isAuthenticated = false;
     _userId = null;
     notifyListeners();
+  }
+
+  // ---------------------------------------------------------------------------
+  // 5. SESSION RESTORATION
+  // ---------------------------------------------------------------------------
+
+  /// Restores authentication session from stored token.
+  /// Returns true if session was successfully restored, false otherwise.
+  Future<bool> restoreSession() async {
+    try {
+      print('DEBUG restoreSession: Attempting to restore session from stored token...');
+
+      // Fetch profile using existing token (Dio interceptor auto-attaches it)
+      final profileRes = await _apiService.getProfile();
+      final profileData = _normalizeResponse(profileRes);
+      final id = (profileData['id'] ?? profileData['userId'])?.toString();
+
+      if (id == null) {
+        print('DEBUG restoreSession: No user ID found in profile response');
+        return false;
+      }
+
+      print('DEBUG restoreSession: Found user ID: $id, fetching full details...');
+
+      // Fetch full user details
+      await _fetchFullUserDetails(id);
+
+      _isAuthenticated = true;
+      print('DEBUG restoreSession: Session restored successfully for user $_userName ($_userId)');
+      notifyListeners();
+      return true;
+    } catch (e) {
+      print('DEBUG restoreSession: Failed to restore session: $e');
+      // Token might be expired or invalid; clear it
+      _isAuthenticated = false;
+      _userId = null;
+      return false;
+    }
   }
 }

@@ -4,6 +4,7 @@ import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_text_styles.dart';
 import '../../../logic/validator_provider.dart';
 import '../../../data/models/activity_model.dart';
+import '../../../core/services/notification_service.dart';
 
 class ValidatorListScreen extends StatefulWidget {
   final String? initialId;
@@ -68,7 +69,7 @@ class _ValidatorListScreenState extends State<ValidatorListScreen> {
           children: [
             Text(a.title, style: AppTextStyles.bodyRegular.copyWith(fontWeight: FontWeight.w600)),
             const SizedBox(height: 8),
-            Text(a.rhk ?? '', style: AppTextStyles.bodySmall),
+            Text(a.rhk, style: AppTextStyles.bodySmall),
             const SizedBox(height: 12),
             Row(
               children: [
@@ -112,9 +113,9 @@ class _ValidatorListScreenState extends State<ValidatorListScreen> {
           children: [
             Text(a.title, style: AppTextStyles.h3),
             const SizedBox(height: 8),
-            Text('RHK: ${a.rhk ?? ''}'),
+            Text('RHK: ${a.rhk}'),
             const SizedBox(height: 8),
-            Text(a.description ?? ''),
+            Text(a.description),
             const SizedBox(height: 20),
             Row(
               children: [
@@ -140,9 +141,9 @@ class _ValidatorListScreenState extends State<ValidatorListScreen> {
     final reason = await _showReasonDialog(allowEmpty: true);
     try {
       await provider.approveActivity(a.id, reason: reason);
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Berhasil menerima')));
+      NotificationService.showSuccess('Berhasil menerima');
     } catch (e) {
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Gagal: $e')));
+      NotificationService.showError('Gagal: $e');
     }
   }
 
@@ -152,9 +153,9 @@ class _ValidatorListScreenState extends State<ValidatorListScreen> {
     if (reason == null) return;
     try {
       await provider.rejectActivity(a.id, reason: reason);
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Berhasil menolak')));
+      NotificationService.showSuccess('Berhasil menolak');
     } catch (e) {
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Gagal: $e')));
+      NotificationService.showError('Gagal: $e');
     }
   }
 
