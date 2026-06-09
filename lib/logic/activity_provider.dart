@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:geocoding/geocoding.dart';
 import 'package:geolocator/geolocator.dart';
 
+import '../core/config/app_config.dart';
 import '../data/models/activity_model.dart';
 import '../data/models/validator_activity_model.dart';
 import '../data/models/verification_status_model.dart';
@@ -257,6 +258,85 @@ class ActivityProvider extends ChangeNotifier {
       _isLoading = false;
       notifyListeners();
     }
+  }
+
+  /// Loads the COMPLETE personal activity list by paging through the backend.
+  ///
+  /// Unlike [loadActivities] (which fetches a single page — used for the fast
+  /// initial login load), this keeps requesting pages until the list is
+  /// exhausted, so the UI shows every activity instead of only the server's
+  /// default first page (the cause of the "stuck at 20" bug).
+  Future<void> loadAllActivities({
+    String? workPlanId,
+    String? dateFrom,
+    String? dateTo,
+    String? status,
+    String? userId,
+    String? asnId,
+  }) async {
+    _isLoading = true;
+    _error = null;
+    notifyListeners();
+
+    try {
+      _activities = await collectAllActivities(
+        (page) => _repository.getAllActivitiesRaw(
+          page: page,
+          limit: AppConfig.activityFetchPageSize,
+          workPlanId: workPlanId,
+          dateFrom: dateFrom,
+          dateTo: dateTo,
+          status: status,
+          userId: userId,
+          asnId: asnId,
+        ),
+        maxPages: AppConfig.activityMaxPages,
+      );
+    } catch (e) {
+      _error = "Error loading activities: $e";
+      print(_error);
+    } finally {
+      _isLoading = false;
+      notifyListeners();
+    }
+  }
+
+  /// Repeatedly calls [fetchPage] (1-indexed) and accumulates the results until
+  /// the list is exhausted. The "full page size" is discovered from the first
+  /// response, so this terminates correctly whether the backend honours a large
+  /// `limit` or caps it (e.g. at 20): paging stops on the first short page.
+  ///
+  /// Items are de-duplicated by id. This also makes the offline path — where
+  /// the repository returns the entire local list on every call regardless of
+  /// `page` — stop after the second call (which adds nothing new) instead of
+  /// looping. [maxPages] is a hard backstop against a misbehaving backend.
+  @visibleForTesting
+  static Future<List<ActivityModel>> collectAllActivities(
+    Future<List<ActivityModel>> Function(int page) fetchPage, {
+    int maxPages = 50,
+  }) async {
+    final all = <ActivityModel>[];
+    final seenIds = <String>{};
+    int? fullPageSize;
+    var page = 1;
+    while (page <= maxPages) {
+      final batch = await fetchPage(page);
+      if (batch.isEmpty) break;
+
+      var added = 0;
+      for (final activity in batch) {
+        if (seenIds.add(activity.id)) {
+          all.add(activity);
+          added++;
+        }
+      }
+      if (added == 0) break; // overlapping/repeated page (e.g. offline) -> done
+
+      fullPageSize ??= batch.length;
+      if (batch.length < fullPageSize) break; // short page -> last page reached
+      page++;
+    }
+    return all;
   }
 
   Future<void> loadActivityStats() async {

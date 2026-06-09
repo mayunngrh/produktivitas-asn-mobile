@@ -18,6 +18,14 @@ class ActivityListScreen extends StatefulWidget {
   State<ActivityListScreen> createState() => _ActivityListScreenState();
 }
 
+/// Activities ordered newest-first by creation date (the date shown on each
+/// card). Returns a sorted copy; does not mutate the input list.
+List<ActivityModel> sortActivitiesByNewest(List<ActivityModel> activities) {
+  final sorted = [...activities];
+  sorted.sort((a, b) => b.createdAt.compareTo(a.createdAt));
+  return sorted;
+}
+
 class _ActivityListScreenState extends State<ActivityListScreen> {
   static const int _pageSize = 10;
   int _currentPage = 1;
@@ -32,7 +40,7 @@ class _ActivityListScreenState extends State<ActivityListScreen> {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      context.read<ActivityProvider>().loadActivities();
+      context.read<ActivityProvider>().loadAllActivities();
     });
     _initClock();
     _fetchLocation();
@@ -121,31 +129,6 @@ class _ActivityListScreenState extends State<ActivityListScreen> {
     }
   }
 
-  List<ActivityModel> _sortActivitiesByStatus(List<ActivityModel> activities) {
-    final inProgress = activities
-        .where((a) => a.status == ActivityStatus.inProgress)
-        .toList()
-        .reversed
-        .toList();
-    final inVerification = activities
-        .where((a) => a.status == ActivityStatus.inVerification)
-        .toList()
-        .reversed
-        .toList();
-    final done = activities
-        .where((a) => a.status == ActivityStatus.done)
-        .toList()
-        .reversed
-        .toList();
-    final cancelled = activities
-        .where((a) => a.status == ActivityStatus.cancelled)
-        .toList()
-        .reversed
-        .toList();
-    return [...inProgress, ...inVerification, ...done, ...cancelled];
-  }
-
-
   void _onLoadMore() {
     setState(() => _currentPage += 1);
   }
@@ -153,7 +136,7 @@ class _ActivityListScreenState extends State<ActivityListScreen> {
   @override
   Widget build(BuildContext context) {
     final activityProvider = context.watch<ActivityProvider>();
-    final allActivities = _sortActivitiesByStatus(activityProvider.activities);
+    final allActivities = sortActivitiesByNewest(activityProvider.activities);
     final pagedList = allActivities.take(_currentPage * _pageSize).toList();
 
     return Scaffold(
@@ -166,7 +149,7 @@ class _ActivityListScreenState extends State<ActivityListScreen> {
       ),
       body: RefreshIndicator(
         onRefresh: () async {
-          await context.read<ActivityProvider>().loadActivities();
+          await context.read<ActivityProvider>().loadAllActivities();
         },
         child: SingleChildScrollView(
           padding: const EdgeInsets.all(20),
@@ -285,7 +268,7 @@ class _ActivityListScreenState extends State<ActivityListScreen> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(
-          "Total: ${displayList.length} aktivitas",
+          "Total: ${displayList.length} aktivitas",
           style: AppTextStyles.bodySmall.copyWith(color: Colors.grey),
         ),
         const SizedBox(height: 12),
@@ -453,7 +436,7 @@ class _ActivityListScreenState extends State<ActivityListScreen> {
 
     // If the form returned 'true', refresh the list to reflect updates/deletes
     if (result == true) {
-      await provider.loadActivities();
+      await provider.loadAllActivities();
       await provider.loadActivityStats();
       setState(() {});
     }

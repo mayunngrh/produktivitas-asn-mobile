@@ -53,7 +53,9 @@ class VerificationStatusModel {
   static DateTime _parseDateTime(dynamic dateValue) {
     if (dateValue == null) return DateTime.now();
     try {
-      return DateTime.parse(dateValue.toString());
+      // .toLocal(): these are UTC instants from the server; convert so any
+      // time-of-day display matches device-local time (WIB), per app convention.
+      return DateTime.parse(dateValue.toString()).toLocal();
     } catch (e) {
       return DateTime.now();
     }

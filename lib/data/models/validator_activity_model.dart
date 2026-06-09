@@ -115,7 +115,7 @@ class ValidatorActivityModel extends ActivityModel {
     }
     if (rawExpiresAt != null) {
       try {
-        expiresAt = DateTime.parse(rawExpiresAt.toString());
+        expiresAt = DateTime.parse(rawExpiresAt.toString()).toLocal();
       } catch (_) {}
     }
 
@@ -136,7 +136,9 @@ class ValidatorActivityModel extends ActivityModel {
     }
     if (rawVerifiedAt != null) {
       try {
-        verifiedAt = DateTime.parse(rawVerifiedAt.toString());
+        // .toLocal(): server returns this in UTC; without it "Diverifikasi pada"
+        // renders the raw UTC wall-clock (7h off for WIB, e.g. 12:19 vs 19:19).
+        verifiedAt = DateTime.parse(rawVerifiedAt.toString()).toLocal();
       } catch (_) {}
     }
 
@@ -167,7 +169,7 @@ class ValidatorActivityModel extends ActivityModel {
         json['startTime'] ??
         json['date'] ??
         DateTime.now().toIso8601String()
-      ),
+      ).toLocal(),
       endTime: _parseNullableDateTime(
         json['clockOutTime'] ??
         json['clockOutAt'] ??
@@ -207,7 +209,9 @@ class ValidatorActivityModel extends ActivityModel {
   static DateTime _parseDateTime(dynamic dateValue) {
     if (dateValue == null) return DateTime.now();
     try {
-      return DateTime.parse(dateValue.toString());
+      // .toLocal(): server timestamps are UTC; without this the verificator
+      // would see the raw UTC wall-clock (7h off for WIB).
+      return DateTime.parse(dateValue.toString()).toLocal();
     } catch (e) {
       return DateTime.now();
     }
@@ -216,7 +220,7 @@ class ValidatorActivityModel extends ActivityModel {
   static DateTime? _parseNullableDateTime(dynamic dateValue) {
     if (dateValue == null) return null;
     try {
-      return DateTime.parse(dateValue.toString());
+      return DateTime.parse(dateValue.toString()).toLocal();
     } catch (e) {
       return null;
     }

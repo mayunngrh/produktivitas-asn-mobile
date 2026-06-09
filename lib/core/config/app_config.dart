@@ -34,6 +34,14 @@ class AppConfig {
   static const String tokenKey = 'auth_token';
   static const String refreshTokenKey = 'refresh_token';
 
+  // Activity list pagination
+  // Page-size hint sent when loading the full personal activity list. The
+  // actual page size is discovered from the first server response, so this
+  // works whether or not the backend caps `limit`. maxPages is a hard ceiling
+  // that stops a misbehaving backend from looping forever.
+  static const int activityFetchPageSize = 100;
+  static const int activityMaxPages = 50;
+
   // Feature Flags
   static const bool enableOfflineMode = true;
   static const bool enableLocationTracking = true;

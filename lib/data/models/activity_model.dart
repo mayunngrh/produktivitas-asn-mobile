@@ -148,7 +148,10 @@ class ActivityModel {
                           json['start_time'] ??
                           json['startTime'];
         print('DEBUG ActivityModel.fromJson: clockInTime value: $clockInTime');
-        startTime = DateTime.parse(clockInTime ?? DateTime.now().toIso8601String());
+        // .toLocal(): the server returns UTC (or +07:00) timestamps which
+        // DateTime.parse() yields as isUtc==true; without this the verificator
+        // form renders the raw UTC wall-clock (e.g. 06:24 instead of 13:24 WIB).
+        startTime = DateTime.parse(clockInTime ?? DateTime.now().toIso8601String()).toLocal();
       } catch (e) {
         print('ERROR ActivityModel.fromJson: Failed to parse startTime: $e');
         startTime = DateTime.now();
@@ -165,22 +168,17 @@ class ActivityModel {
           print('DEBUG ActivityModel.fromJson: ⚠️ No clockOutTime found! All JSON keys: ${json.keys.toList()}');
         }
         
-        if (json['clockOutTime'] != null) {
-          endTime = DateTime.parse(json['clockOutTime']);
-        } else if (json['clockOutAt'] != null) {
-          endTime = DateTime.parse(json['clockOutAt']);
-        } else if (json['end_time'] != null) {
-          endTime = DateTime.parse(json['end_time']);
-        } else if (json['endTime'] != null) {
-          endTime = DateTime.parse(json['endTime']);
-        } else if (json['completedAt'] != null) {
-          endTime = DateTime.parse(json['completedAt']);
-        } else if (json['completed_at'] != null) {
-          endTime = DateTime.parse(json['completed_at']);
-        } else if (json['finishedAt'] != null) {
-          endTime = DateTime.parse(json['finishedAt']);
-        } else if (json['finished_at'] != null) {
-          endTime = DateTime.parse(json['finished_at']);
+        final rawClockOut = json['clockOutTime'] ??
+            json['clockOutAt'] ??
+            json['end_time'] ??
+            json['endTime'] ??
+            json['completedAt'] ??
+            json['completed_at'] ??
+            json['finishedAt'] ??
+            json['finished_at'];
+        if (rawClockOut != null) {
+          // .toLocal(): convert the server's UTC timestamp to device-local time.
+          endTime = DateTime.parse(rawClockOut.toString()).toLocal();
         }
       } catch (e) {
         print('ERROR ActivityModel.fromJson: Failed to parse endTime: $e');
@@ -228,7 +226,7 @@ class ActivityModel {
       }
       if (rawExpiresAt != null) {
         try {
-          expiresAt = DateTime.parse(rawExpiresAt.toString());
+          expiresAt = DateTime.parse(rawExpiresAt.toString()).toLocal();
         } catch (_) {}
       }
 
@@ -250,7 +248,7 @@ class ActivityModel {
       }
       if (rawVerifiedAt != null) {
         try {
-          verifiedAt = DateTime.parse(rawVerifiedAt.toString());
+          verifiedAt = DateTime.parse(rawVerifiedAt.toString()).toLocal();
         } catch (_) {}
       }
 
@@ -361,7 +359,7 @@ class ActivityModel {
   static DateTime _parseDateTime(dynamic dateValue) {
     if (dateValue == null) return DateTime.now();
     try {
-      return DateTime.parse(dateValue.toString());
+      return DateTime.parse(dateValue.toString()).toLocal();
     } catch (e) {
       return DateTime.now();
     }
