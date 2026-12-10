@@ -1,3 +1,5 @@
+import '../../core/utils/phone_number.dart';
+
 /// ASN (Aparatur Sipil Negara) Model
 /// Represents employee/civil servant information
 class AsnModel {
@@ -58,7 +60,7 @@ class AsnModel {
       nip: json['nip']?.toString(),
       name: json['name'] ?? json['fullName'] ?? json['nama'] ?? '',
       email: json['email'],
-      phone: json['phone'] ?? json['phoneNumber'] ?? json['telepon'],
+      phone: normalizeIndonesianPhone(json['phoneNumber'] ?? json['phone'] ?? json['telepon']),
       photo: json['photo'] ?? json['photoUrl'] ?? json['avatar'],
       address: json['address'] ?? json['alamat'],
       birthDate: json['birthDate'] != null
@@ -101,7 +103,7 @@ class AsnModel {
       if (nip != null) 'nip': nip,
       'name': name,
       if (email != null) 'email': email,
-      if (phone != null) 'phone': phone,
+      if (phone != null) 'phoneNumber': normalizeIndonesianPhone(phone),
       if (photo != null) 'photo': photo,
       if (address != null) 'address': address,
       if (birthDate != null) 'birthDate': birthDate!.toIso8601String(),

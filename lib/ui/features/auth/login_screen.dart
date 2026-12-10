@@ -9,7 +9,6 @@ import '../../shared/buttons/primary_button.dart';
 import 'package:provider/provider.dart';
 import '../../../logic/auth_provider.dart';
 import '../../../logic/activity_provider.dart';
-import '../../../logic/asn_provider.dart';
 import '../../main_layout.dart';
 import '../../../core/services/notification_service.dart';
 import 'dart:async';
@@ -101,17 +100,12 @@ class _LoginScreenState extends State<LoginScreen> {
       if (!mounted) return;
 
       if (isSuccess) {
-        // Load activities and ASN profile PARALLEL (faster than sequential)
         if (mounted) {
           print('🔵 Starting optimized login data loading at ${stopwatch.elapsedMilliseconds}ms...');
 
-          // OPTIMIZATION: Load only activities in quick parallel load
-          // ASN profile will be loaded in background after navigation
+          // The dashboard loads the ASN profile after navigation.
           final parallelStartTime = stopwatch.elapsedMilliseconds;
-          await Future.wait([
-            context.read<ActivityProvider>().loadActivities(limit: 20, page: 1),
-            // Skip ASN loading here - will lazy load in background
-          ]);
+          await context.read<ActivityProvider>().loadActivities(limit: 20, page: 1);
           final parallelDuration = stopwatch.elapsedMilliseconds - parallelStartTime;
           print('⏱️ QUICK LOAD (Activities 20 only): ${parallelDuration}ms');
         }
@@ -123,18 +117,6 @@ class _LoginScreenState extends State<LoginScreen> {
             context,
             MaterialPageRoute(builder: (context) => const MainLayout()),
           );
-        }
-
-        // Background lazy loads (after navigation - don't block UI)
-        if (mounted) {
-          print('🔵 Starting background lazy loads');
-
-          // Load ASN profile in background (fire-and-forget)
-          context.read<AsnProvider>().loadCurrentUserAsn().then((_) {
-            print('✅ Background ASN profile load completed');
-          }).catchError((e) {
-            print('❌ Background ASN load error (ignored): $e');
-          });
         }
 
         print('═══════════════════════════════════════════');

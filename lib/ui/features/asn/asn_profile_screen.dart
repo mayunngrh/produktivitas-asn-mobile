@@ -4,6 +4,7 @@ import 'package:intl/intl.dart';
 import '../../../logic/asn_provider.dart';
 import '../../../data/models/asn_model.dart';
 import '../../../core/theme/app_colors.dart';
+import '../../shared/widgets/indonesian_phone_text.dart';
 
 class AsnProfileScreen extends StatefulWidget {
   final String? asnId;
@@ -154,7 +155,15 @@ class _AsnProfileScreenState extends State<AsnProfileScreen> {
               _buildInfoRow('NIP', asn.formattedNip),
               _buildInfoRow('Nama Lengkap', asn.name),
               if (asn.email != null) _buildInfoRow('Email', asn.email!),
-              if (asn.phone != null) _buildInfoRow('No. Telepon', asn.phone!),
+              Padding(
+                padding: const EdgeInsets.only(bottom: 12),
+                child: Row(
+                  children: [
+                    SizedBox(width: 140, child: Text('No. Telepon', style: TextStyle(fontSize: 14, color: Colors.grey[700], fontWeight: FontWeight.w500))),
+                    Expanded(child: IndonesianPhoneText(phone: asn.phone, style: const TextStyle(fontSize: 14, color: Colors.black87))),
+                  ],
+                ),
+              ),
               if (asn.birthPlace != null || asn.birthDate != null)
                 _buildInfoRow(
                   'Tempat/Tanggal Lahir',

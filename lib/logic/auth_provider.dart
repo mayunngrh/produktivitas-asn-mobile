@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../data/services/api_service.dart';
+import '../core/utils/phone_number.dart';
 
 class AuthProvider extends ChangeNotifier {
   // --- DEPENDENCIES ---
@@ -14,6 +15,7 @@ class AuthProvider extends ChangeNotifier {
   String _userOpd = "-";
   String _userEmail = "-";
   String _userNip = "-";
+  String _userPhone = "-";
   String _userJobType = "-"; // NEW: Track assessment type (ASSESS, ASSESS_AND_ASSESSED)
   double? _userTppValue; // NEW: Base TPP from ASN (nilaiTpp)
 
@@ -24,6 +26,7 @@ class AuthProvider extends ChangeNotifier {
   String get userOpd => _userOpd;
   String get userEmail => _userEmail;
   String get userNip => _userNip;
+  String get userPhone => _userPhone;
   String get userJobType => _userJobType; // NEW
   double? get userTppValue => _userTppValue; // NEW
 
@@ -76,6 +79,10 @@ class AuthProvider extends ChangeNotifier {
     // 5. Email & NIP
     _userEmail = json['email'] ?? "-";
     _userNip = json['nip'] ?? "-";
+    final asn = json['asn'];
+    final phone = asn is Map ? asn['phoneNumber'] : null;
+    final phoneText = normalizeIndonesianPhone(phone) ?? '';
+    _userPhone = phoneText.isEmpty ? '-' : phoneText;
 
     // 6. Job Type / Assessment Type (for verifier/assessor role)
     _userJobType = json['assess_type'] ??

@@ -1,30 +1,42 @@
-// This is a basic Flutter widget test.
-//
-// To perform an interaction with a widget in your test, use the WidgetTester
-// utility in the flutter_test package. For example, you can send tap and scroll
-// gestures. You can also use WidgetTester to find child widgets in the widget
-// tree, read text, and verify that the values of widget properties are correct.
-
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:provider/provider.dart';
+import 'package:produktivitas_asn_mobile/data/services/api_service.dart';
+import 'package:produktivitas_asn_mobile/logic/auth_provider.dart';
+import 'package:produktivitas_asn_mobile/ui/features/profile/profile_screen.dart';
 
-import 'package:produktivitas_asn_mobile/main.dart';
+class DemoAuthProvider extends AuthProvider {
+  DemoAuthProvider(this.phone) : super(ApiService());
+  final String phone;
+  @override
+  String get userPhone => phone;
+  @override
+  String get userName => 'Pegawai Demo';
+  @override
+  String get userEmail => 'demo@example.test';
+  @override
+  String get userNip => 'DEMO-001';
+  @override
+  Future<void> fetchUserProfile() async {}
+}
 
 void main() {
-  testWidgets('Counter increments smoke test', (WidgetTester tester) async {
-    // Build our app and trigger a frame.
-    await tester.pumpWidget(const ProductivityApp());
-
-    // Verify that our counter starts at 0.
-    expect(find.text('0'), findsOneWidget);
-    expect(find.text('1'), findsNothing);
-
-    // Tap the '+' icon and trigger a frame.
-    await tester.tap(find.byIcon(Icons.add));
-    await tester.pump();
-
-    // Verify that our counter has incremented.
-    expect(find.text('0'), findsNothing);
-    expect(find.text('1'), findsOneWidget);
-  });
+  for (final phone in ['+6281234567890', '-']) {
+    testWidgets('Profile displays phone $phone without a live API', (tester) async {
+      await tester.pumpWidget(
+        ChangeNotifierProvider<AuthProvider>(
+          create: (_) => DemoAuthProvider(phone),
+          child: const MaterialApp(home: ProfileScreen()),
+        ),
+      );
+      await tester.pump();
+      if (phone == '-') {
+        expect(find.text('Belum diisi'), findsOneWidget);
+      } else {
+        expect(find.text('+62'), findsOneWidget);
+        expect(find.text('81234567890'), findsOneWidget);
+      }
+      expect(tester.takeException(), isNull);
+    });
+  }
 }
