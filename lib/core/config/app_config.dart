@@ -1,13 +1,22 @@
+import 'package:flutter/foundation.dart';
+
 /// Environment Configuration
 /// Manages API base URLs and environment-specific settings
 class AppConfig {
   // Environment Type
-  static const Environment environment = Environment.production;
+  static const Environment environment = Environment.staging;
 
   // Base URLs
   // static const String productionBaseUrl = 'https://produktivitas-asn-production.up.railway.app';
   static const String productionBaseUrl = 'https://diaproasn.morowaliutarakab.go.id/api';
-  static const String developmentBaseUrl = 'http://localhost:3000';
+  static const String stagingBaseUrl = 'https://kinerja-asn-staging.netlify.app/api';
+  static String get developmentBaseUrl {
+    // Android emulators reach services running on the host machine via 10.0.2.2.
+    if (defaultTargetPlatform == TargetPlatform.android) {
+      return 'http://10.0.2.2:3001';
+    }
+    return 'http://localhost:3001';
+  }
 
   // Object Storage Base URL (replaces Cloudinary)
   static const String storageBaseUrl = 'https://storageproasn.morowaliutarakab.go.id';
@@ -17,6 +26,8 @@ class AppConfig {
     switch (environment) {
       case Environment.production:
         return productionBaseUrl;
+      case Environment.staging:
+        return stagingBaseUrl;
       case Environment.development:
         return developmentBaseUrl;
     }
@@ -50,6 +61,6 @@ class AppConfig {
 
 enum Environment {
   production,
+  staging,
   development,
 }
-

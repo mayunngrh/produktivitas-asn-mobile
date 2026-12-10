@@ -32,6 +32,8 @@ android {
 
     buildTypes {
         release {
+            // Install staging beside the production app instead of replacing it.
+            applicationIdSuffix = ".staging"
             // TODO: Add your own signing config for the release build.
             // Signing with the debug keys for now, so `flutter run --release` works.
             signingConfig = signingConfigs.getByName("debug")
