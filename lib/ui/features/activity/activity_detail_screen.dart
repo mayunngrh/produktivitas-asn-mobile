@@ -1,10 +1,14 @@
 import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:intl/intl.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:syncfusion_flutter_pdfviewer/pdfviewer.dart';
+
+import '../../../core/config/app_config.dart';
+import '../../../core/utils/evidence_image.dart';
 import '../../../logic/activity_provider.dart';
 import '../../../data/models/activity_model.dart';
 import '../../../core/theme/app_colors.dart';
@@ -100,35 +104,32 @@ class _ActivityDetailScreenState extends State<ActivityDetailScreen> {
       File? file;
 
       if (choice == 'camera') {
-        final XFile? pickedFile = await _picker.pickImage(source: ImageSource.camera, maxWidth: 1920, maxHeight: 1080, imageQuality: 85);
+        final XFile? pickedFile = await _picker.pickImage(source: ImageSource.camera);
         if (pickedFile != null) file = File(pickedFile.path);
       } else if (choice == 'gallery') {
-        final XFile? pickedFile = await _picker.pickImage(source: ImageSource.gallery, maxWidth: 1920, maxHeight: 1080, imageQuality: 85);
+        final XFile? pickedFile = await _picker.pickImage(source: ImageSource.gallery);
         if (pickedFile != null) file = File(pickedFile.path);
       } else if (choice == 'file') {
         final res = await FilePicker.platform.pickFiles(type: FileType.custom, allowedExtensions: ['pdf','doc','docx','xls','xlsx','jpg','jpeg','png']);
         if (res != null && res.files.isNotEmpty && res.files.first.path != null) file = File(res.files.first.path!);
       }
 
-      if (file == null) return;
+      if (file == null || !mounted) return;
 
-      final fileSize = await file.length();
-
-      // Check file size (max 10MB)
-      if (fileSize > 10 * 1024 * 1024) {
+      if (!isEvidencePhoto(file.path) && await file.length() > AppConfig.maxFileSize) {
         if (!mounted) return;
         NotificationService.showInfo('Ukuran file maksimal 10MB');
         return;
       }
 
+      if (!mounted) return;
       setState(() => _isUploading = true);
 
       final provider = context.read<ActivityProvider>();
       final result = await provider.uploadEvidence(widget.activity.id, file);
 
-      setState(() => _isUploading = false);
-
       if (!mounted) return;
+      setState(() => _isUploading = false);
 
       if (result != null) {
         NotificationService.showSuccess('Bukti berhasil diunggah!');
@@ -137,33 +138,31 @@ class _ActivityDetailScreenState extends State<ActivityDetailScreen> {
         NotificationService.showError(provider.error ?? 'Gagal mengunggah bukti');
       }
     } catch (e) {
-      setState(() => _isUploading = false);
       if (!mounted) return;
+      setState(() => _isUploading = false);
       NotificationService.showError('Error: $e');
     }
   }
 
-  void _showEvidenceOptions() {
+  void _showEvidenceOptions(ActivityModel activity) {
     showModalBottomSheet(
       context: context,
       builder: (context) => SafeArea(
         child: Wrap(
           children: [
-            if (widget.activity.evidenceUrl != null ||
-                widget.activity.evidencePath != null)
+            if (activity.evidenceUrl != null || activity.evidencePath != null)
               ListTile(
                 leading: const Icon(Icons.visibility),
                 title: const Text('Lihat Bukti'),
                 onTap: () {
                   Navigator.pop(context);
-                  _viewEvidence();
+                  _viewEvidence(activity);
                 },
               ),
             ListTile(
               leading: const Icon(Icons.upload),
               title: Text(
-                (widget.activity.evidenceUrl != null ||
-                        widget.activity.evidencePath != null)
+                (activity.evidenceUrl != null || activity.evidencePath != null)
                     ? 'Ganti Bukti'
                     : 'Unggah Bukti',
               ),
@@ -178,8 +177,9 @@ class _ActivityDetailScreenState extends State<ActivityDetailScreen> {
     );
   }
 
-  void _viewEvidence() {
-    // Show evidence in a dialog or new screen
+  void _viewEvidence(ActivityModel activity) {
+    final local = activity.evidencePath;
+    final url = activity.evidenceUrl;
     showDialog(
       context: context,
       builder: (context) => Dialog(
@@ -197,43 +197,43 @@ class _ActivityDetailScreenState extends State<ActivityDetailScreen> {
               ],
             ),
             // If evidence is a PDF (local path or network), use PDF viewer
-            if (_isPdfEvidence(widget.activity.evidencePath, widget.activity.evidenceUrl))
+            if (_isPdfEvidence(local, url))
               // Show local file if available, otherwise network
-              if (widget.activity.evidencePath != null)
+              if (local != null)
                 SizedBox(
                   height: 600,
-                  child: SfPdfViewer.file(File(widget.activity.evidencePath!)),
+                  child: SfPdfViewer.file(File(local)),
                 )
               else
                 SizedBox(
                   height: 600,
-                  child: SfPdfViewer.network(widget.activity.evidenceUrl!),
+                  child: SfPdfViewer.network(url!),
                 )
-            else if (widget.activity.evidencePath != null && _isImageEvidence(widget.activity.evidencePath))
-              Image.file(
-                File(widget.activity.evidencePath!),
-                fit: BoxFit.contain,
-                cacheWidth: 800,
-                cacheHeight: 800,
+            else if (local != null && _isImageEvidence(local))
+              Flexible(
+                child: Image.file(
+                  File(local),
+                  fit: BoxFit.contain,
+                  cacheWidth: 1600,
+                ),
               )
-            else if (widget.activity.evidenceUrl != null && _isImageEvidence(widget.activity.evidenceUrl))
-              Image.network(
-                widget.activity.evidenceUrl!,
-                fit: BoxFit.contain,
-                cacheWidth: 800,
-                cacheHeight: 800,
-                loadingBuilder: (context, child, loadingProgress) {
-                  if (loadingProgress == null) return child;
-                  return const Center(
-                    child: CircularProgressIndicator(),
-                  );
-                },
-                errorBuilder: (context, error, stackTrace) {
-                  return const Padding(
-                    padding: EdgeInsets.all(16.0),
-                    child: Text('Gagal memuat bukti'),
-                  );
-                },
+            else if (url != null && _isImageEvidence(url))
+              Flexible(
+                child: Image.network(
+                  url,
+                  fit: BoxFit.contain,
+                  cacheWidth: 1600,
+                  loadingBuilder: (context, child, loadingProgress) {
+                    if (loadingProgress == null) return child;
+                    return const Center(child: CircularProgressIndicator());
+                  },
+                  errorBuilder: (context, error, stackTrace) {
+                    return const Padding(
+                      padding: EdgeInsets.all(16.0),
+                      child: Text('Gagal memuat bukti'),
+                    );
+                  },
+                ),
               )
             else
               Padding(
@@ -243,7 +243,7 @@ class _ActivityDetailScreenState extends State<ActivityDetailScreen> {
                   children: [
                     const Icon(Icons.insert_drive_file, size: 48),
                     const SizedBox(height: 12),
-                    Text((widget.activity.evidencePath ?? widget.activity.evidenceUrl ?? '').split('/').last),
+                    Text((local ?? url ?? '').split('/').last),
                   ],
                 ),
               ),
@@ -475,7 +475,7 @@ class _ActivityDetailScreenState extends State<ActivityDetailScreen> {
                   if (currentActivity.evidenceUrl != null ||
                       currentActivity.evidencePath != null)
                     InkWell(
-                      onTap: _showEvidenceOptions,
+                      onTap: () => _showEvidenceOptions(currentActivity),
                       child: Container(
                         height: 200,
                         decoration: BoxDecoration(
@@ -506,18 +506,16 @@ class _ActivityDetailScreenState extends State<ActivityDetailScreen> {
                                       File(local),
                                       width: double.infinity,
                                       height: 200,
-                                      fit: BoxFit.cover,
+                                      fit: BoxFit.contain,
                                       cacheWidth: 400,
-                                      cacheHeight: 400,
                                     );
                                   }
                                   return Image.network(
                                     url!,
                                     width: double.infinity,
                                     height: 200,
-                                    fit: BoxFit.cover,
+                                    fit: BoxFit.contain,
                                     cacheWidth: 400,
-                                    cacheHeight: 400,
                                     errorBuilder: (context, error, stackTrace) {
                                       return const Center(child: Text('Gagal memuat bukti'));
                                     },

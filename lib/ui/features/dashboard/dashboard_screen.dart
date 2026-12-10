@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
@@ -5,7 +6,6 @@ import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_text_styles.dart';
 import '../../../../core/services/notification_service.dart';
 import '../../../../data/models/activity_model.dart';
-import '../../../../data/models/ranking_model.dart';
 import '../../../../logic/auth_provider.dart';
 import '../../../../logic/activity_provider.dart';
 import '../../../../logic/asn_provider.dart';
@@ -18,6 +18,7 @@ import 'widgets/verifikator_card.dart';
 import 'widgets/productivity_card.dart';
 import 'widgets/stat_card.dart';
 import 'widgets/presensi_card.dart';
+import '../../shared/widgets/late_badge.dart';
 
 class DashboardScreen extends StatefulWidget {
   const DashboardScreen({super.key});
@@ -42,32 +43,49 @@ class DashboardScreenState extends State<DashboardScreen> {
   int? _currentUserActivityRank;
   int? _currentUserActivityTotal;
   bool _isLoadingRankings = false;
+  double? _monthlyProductivity;
+  int _dashboardRefresh = 0;
+  Timer? _lateStatusTimer;
 
   @override
   void initState() {
     super.initState();
+    _lateStatusTimer = Timer.periodic(const Duration(minutes: 1), (_) {
+      if (mounted) setState(() {});
+    });
     WidgetsBinding.instance.addPostFrameCallback((_) {
       refreshDashboard();
     });
   }
 
-  /// Re-pulls every server-side aggregate shown on the dashboard.
+  @override
+  void dispose() {
+    _lateStatusTimer?.cancel();
+    super.dispose();
+  }
+
+  /// Re-pulls the dashboard data, including the ASN's configured TPP.
   /// Invoked from initState, pull-to-refresh, and MainLayout tab focus.
   Future<void> refreshDashboard() async {
     if (!mounted) return;
+    final refresh = ++_dashboardRefresh;
     final activityProvider = context.read<ActivityProvider>();
+    final asnProvider = context.read<AsnProvider>();
     final validatorProvider = context.read<ValidatorProvider>();
 
     activityProvider.clearDashboardRankingCache();
 
+    final productivity = activityProvider.loadActivityStats();
     await Future.wait([
       activityProvider.loadActivities(),
-      activityProvider.loadActivityStats(),
+      productivity,
       validatorProvider.fetchValidatorAssignees(),
+      asnProvider.loadCurrentUserAsn(),
     ]);
 
-    if (!mounted) return;
-    _updateProductivityStats();
+    final score = await productivity;
+    if (!mounted || refresh != _dashboardRefresh) return;
+    setState(() => _monthlyProductivity = score);
     await _loadCurrentUserRankings();
   }
   
@@ -139,48 +157,14 @@ class DashboardScreenState extends State<DashboardScreen> {
     }
   }
 
-  void _updateProductivityStats() {
-    final activityProvider = context.read<ActivityProvider>();
-    final asnProvider = context.read<AsnProvider>();
-
-    final allActivities = activityProvider.activities;
-    final now = DateTime.now();
-
-    final totalThisMonth = allActivities.where((activity) {
-      final actDate = activity.startTime;
-      return actDate.year == now.year && actDate.month == now.month;
-    }).length;
-
-    final completedActivitiesThisMonth = allActivities.where((activity) {
-      final actDate = activity.startTime;
-      return actDate.year == now.year &&
-          actDate.month == now.month &&
-          activity.status == ActivityStatus.done;
-    }).toList();
-
-    final uniqueCompletedDays = <int>{};
-    for (var activity in completedActivitiesThisMonth) {
-      uniqueCompletedDays.add(activity.startTime.day);
-    }
-
-    asnProvider.setMonthlyActivityStats(
-      total: totalThisMonth,
-      completed: uniqueCompletedDays.length,
-    );
-  }
-
   List<ActivityModel> _getFilteredActivities(
       List<ActivityModel> allActivities,
       String filter,
       ) {
-    final now = DateTime.now();
-    final endTime = DateTime(now.year, now.month, now.day, 23, 59, 59);
-    final startTime = _getStartTimeByFilter(filter, now);
-
+    final today = ActivityModel.witaWorkDate(DateTime.now());
+    final start = _getStartTimeByFilter(filter, today);
     final filtered = allActivities.where((activity) {
-      final actTime = activity.createdAt;
-      return actTime.isAfter(startTime.subtract(const Duration(seconds: 1))) &&
-          actTime.isBefore(endTime.add(const Duration(seconds: 1)));
+      return !activity.workDate.isBefore(start) && !activity.workDate.isAfter(today);
     }).toList();
 
     return _sortActivitiesByStatus(filtered);
@@ -189,11 +173,11 @@ class DashboardScreenState extends State<DashboardScreen> {
   DateTime _getStartTimeByFilter(String filter, DateTime now) {
     switch (filter) {
       case _filterMonthly:
-        return DateTime(now.year, now.month, 1);
+        return DateTime.utc(now.year, now.month, 1);
       case _filterYearly:
-        return DateTime(now.year, 1, 1);
+        return DateTime.utc(now.year, 1, 1);
       default:
-        return DateTime(now.year, now.month, 1);
+        return DateTime.utc(now.year, now.month, 1);
     }
   }
 
@@ -273,7 +257,7 @@ class DashboardScreenState extends State<DashboardScreen> {
             children: [
               _buildHeader(authProvider.userName, asnProvider.assessmentType, isAssessor),
               const SizedBox(height: 16),
-              const ProductivityCard(),
+              ProductivityCard(productivity: _monthlyProductivity),
               const PresensiCard(),
               const SizedBox(height: 20),
               _buildTimeFilter(),
@@ -492,7 +476,7 @@ class DashboardScreenState extends State<DashboardScreen> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(
-          DateFormat('dd MMM yyyy').format(activity.createdAt),
+          DateFormat('dd MMM yyyy').format(activity.workDate),
           style: AppTextStyles.bodySmall,
         ),
         const SizedBox(height: 4),
@@ -502,6 +486,10 @@ class DashboardScreenState extends State<DashboardScreen> {
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
         ),
+        if (activity.isLate) ...[
+          const SizedBox(height: 6),
+          const LateBadge(),
+        ],
       ],
     );
   }
@@ -718,11 +706,41 @@ class DashboardScreenState extends State<DashboardScreen> {
     );
   }
 
-  void _navigateToActivityForm(String activityId, {required bool readOnly, bool finish = false}) {
+  bool _checkingActivitySchedule = false;
+
+  Future<void> _navigateToActivityForm(String activityId, {required bool readOnly, bool finish = false}) async {
+    var isLate = false;
+    if (finish) {
+      if (_checkingActivitySchedule) return;
+      _checkingActivitySchedule = true;
+      try {
+        final provider = context.read<ActivityProvider>();
+        final id = provider.getActivityById(activityId)?.serverId ?? activityId;
+        final timing = await provider.getActivityScheduleContext(id);
+        if (!mounted) return;
+        if (timing['canFinish'] != true) {
+          NotificationService.showError(timing['message'] as String? ?? 'Aktivitas belum bisa diselesaikan.');
+          return;
+        }
+        isLate = timing['isLate'] == true;
+      } catch (_) {
+        if (mounted) NotificationService.showError('Jadwal belum bisa dicek. Coba lagi.');
+        return;
+      } finally {
+        _checkingActivitySchedule = false;
+      }
+    }
+
+    if (!mounted) return;
     Navigator.push(
       context,
       MaterialPageRoute(
-        builder: (context) => ActivityFormScreen(activityId: activityId, isEditMode: !finish, readOnly: readOnly),
+        builder: (context) => ActivityFormScreen(
+          activityId: activityId,
+          isEditMode: !finish,
+          isLateCompletion: isLate,
+          readOnly: readOnly,
+        ),
       ),
     );
   }

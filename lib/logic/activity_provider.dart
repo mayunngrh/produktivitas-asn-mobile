@@ -30,8 +30,6 @@ class RankingItem {
   });
 }
 
-enum RankingPeriodType { weekly, monthly, yearly, custom }
-
 class ActivityProvider extends ChangeNotifier {
   // --- DEPENDENCIES ---
   final ActivityRepository _repository;
@@ -98,12 +96,8 @@ class ActivityProvider extends ChangeNotifier {
 
   // Getters for filtered activities (My Activities)
   List<ActivityModel> get todayActivities {
-    final now = DateTime.now();
-    return _activities.where((a) {
-      return a.startTime.year == now.year &&
-          a.startTime.month == now.month &&
-          a.startTime.day == now.day;
-    }).toList().reversed.toList();
+    final today = ActivityModel.witaWorkDate(DateTime.now());
+    return _activities.where((a) => a.workDate == today).toList().reversed.toList();
   }
 
   List<ActivityModel> get inProgressActivities {
@@ -339,12 +333,16 @@ class ActivityProvider extends ChangeNotifier {
     return all;
   }
 
-  Future<void> loadActivityStats() async {
+  Future<double?> loadActivityStats() async {
     try {
-      _activityStats = await _repository.getActivityStats();
+      final stats = await _repository.getActivityStats();
+      _activityStats = stats;
       notifyListeners();
+      final monthly = stats['monthlyProductivity'];
+      return monthly is Map ? (monthly['score'] as num?)?.toDouble() : null;
     } catch (e) {
-      print("Error loading stats: $e");
+      debugPrint('Error loading stats: $e');
+      return null;
     }
   }
 
@@ -634,6 +632,7 @@ class ActivityProvider extends ChangeNotifier {
     required String workPlanId,
     String? description,
     String? notes,
+    String shiftType = 'REGULER',
   }) async {
     try {
       _isLoading = true;
@@ -654,6 +653,7 @@ class ActivityProvider extends ChangeNotifier {
       final location = '${position.latitude},${position.longitude}';
 
       final newActivity = await _repository.clockIn(
+        shiftType: shiftType,
         title: title,
         workPlanId: workPlanId,
         description: description,
@@ -675,7 +675,10 @@ class ActivityProvider extends ChangeNotifier {
     }
   }
 
-  Future<ActivityModel?> clockOut(String activityId, {String? notes}) async {
+  Future<Map<String, dynamic>> getActivityScheduleContext([String? activityId]) =>
+      _repository.getActivityScheduleContext(activityId);
+
+  Future<ActivityModel?> clockOut(String activityId, {String? notes, String? lateReason}) async {
     try {
       _isLoading = true;
       notifyListeners();
@@ -685,6 +688,7 @@ class ActivityProvider extends ChangeNotifier {
         activityId,
         notes: notes,
         location: location,
+        lateReason: lateReason,
       );
 
       final index = _activities.indexWhere((a) => a.id == activityId);
@@ -937,26 +941,6 @@ class ActivityProvider extends ChangeNotifier {
     }
   }
 
-  int _computeTargetPeriod({
-    required int? workdaysBulanan,
-    required RankingPeriodType periodType,
-  }) {
-    final wd = (workdaysBulanan == null || workdaysBulanan <= 0) ? 20 : workdaysBulanan;
-    switch (periodType) {
-      case RankingPeriodType.weekly:
-        final v = (wd / 4.0).round();
-        return v < 1 ? 1 : v;
-      case RankingPeriodType.monthly:
-        return wd;
-      case RankingPeriodType.yearly:
-        return 12 * wd;
-      case RankingPeriodType.custom:
-        return wd;
-    }
-  }
-
-  double _round1(double x) => (x * 10).roundToDouble() / 10.0;
-
   bool _isInRange(DateTime value, DateTime start, DateTime end) {
     return !value.isBefore(start) && !value.isAfter(end);
   }
@@ -1051,39 +1035,6 @@ class ActivityProvider extends ChangeNotifier {
         'name': (e.value['name'] as String),
         'completedCount': completed,
         'score': completed.toDouble(),
-      };
-    }).toList();
-
-    rows.sort((a, b) => _compareRanking(
-          a['name'] as String,
-          (a['score'] as num).toDouble(),
-          b['name'] as String,
-          (b['score'] as num).toDouble(),
-        ));
-
-    return _assignCompetitionRank(rows);
-  }
-
-  List<RankingItem> buildProductivityRankingLocal({
-    required DateTime start,
-    required DateTime end,
-    required RankingPeriodType periodType,
-    int? workdaysBulanan,
-  }) {
-    final target = _computeTargetPeriod(
-      workdaysBulanan: workdaysBulanan,
-      periodType: periodType,
-    );
-
-    final activityBase = buildActivityRankingLocal(start: start, end: end);
-
-    final rows = activityBase.map((e) {
-      final productivity = _round1((e.completedCount / target) * 100.0);
-      return <String, dynamic>{
-        'userId': e.userId,
-        'name': e.name,
-        'completedCount': e.completedCount,
-        'score': productivity,
       };
     }).toList();
 

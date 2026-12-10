@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import '../../../data/models/validator_activity_model.dart';
 import '../../../data/models/activity_model.dart';
 import '../../../logic/activity_provider.dart';
+import '../../shared/widgets/late_badge.dart';
 import 'verification_form_screen.dart';
 
 class AssigneeActivitiesScreen extends StatefulWidget {
@@ -94,7 +95,7 @@ class _AssigneeActivitiesScreenState extends State<AssigneeActivitiesScreen> {
   List<_GroupedItem> _buildGroupedItems(List<ValidatorActivityModel> activities) {
     final Map<String, List<ValidatorActivityModel>> groupedByDate = {};
     for (var activity in activities) {
-      final dateKey = DateFormat('d MMM yyyy').format(activity.startTime);
+      final dateKey = DateFormat('d MMM yyyy').format(activity.workDate);
       if (!groupedByDate.containsKey(dateKey)) {
         groupedByDate[dateKey] = [];
       }
@@ -327,7 +328,7 @@ class _ActivityItem extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    DateFormat('dd MMM yyyy').format(activity.startTime),
+                    DateFormat('dd MMM yyyy').format(activity.workDate),
                     style: const TextStyle(
                       fontSize: 11,
                       color: Colors.black54,
@@ -393,6 +394,10 @@ class _ActivityItem extends StatelessWidget {
               ),
             ),
             const SizedBox(width: 12),
+            if (activity.lateReason?.trim().isNotEmpty == true) ...[
+              const LateBadge(),
+              const SizedBox(width: 8),
+            ],
             Column(
               crossAxisAlignment: CrossAxisAlignment.end,
               children: [

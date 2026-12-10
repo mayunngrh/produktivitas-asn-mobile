@@ -1,7 +1,12 @@
 import 'dart:io';
+
 import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart' show compute;
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:path/path.dart' as path;
+
 import '../../core/config/app_config.dart';
+import '../../core/utils/evidence_image.dart';
 
 class ApiService {
   // Use AppConfig for environment-aware base URL
@@ -406,6 +411,7 @@ class ApiService {
     String? description,
     String? location,
     String? notes,
+    String shiftType = 'REGULER',
   }) async {
     try {
       // Validate required fields
@@ -418,6 +424,7 @@ class ApiService {
 
       final data = <String, dynamic>{
         'title': title.trim(),
+        'shiftType': shiftType,
         'workPlanId': workPlanId.trim(),
       };
 
@@ -493,14 +500,25 @@ class ApiService {
     }
   }
 
+  Future<Map<String, dynamic>> getActivityScheduleContext([String? activityId]) async {
+    final path = activityId == null
+        ? '/activity/clock-in-context'
+        : '/activity/$activityId/clock-out-context';
+    final response = await _dio.get(path);
+    return Map<String, dynamic>.from(response.data as Map);
+  }
+
   // POST Clock-Out (End Activity)
   Future<Map<String, dynamic>> clockOut(
     String activityId, {
     String? notes,
+    String? lateReason,
     String? location,
   }) async {
     try {
-      final data = <String, dynamic>{};
+      final data = <String, dynamic>{
+        if (lateReason != null) 'lateReason': lateReason,
+      };
 
       if (notes != null && notes.isNotEmpty) {
         data['notes'] = notes;
@@ -523,6 +541,7 @@ class ApiService {
         if (rawData.containsKey('data') && rawData['data'] is Map) {
           return Map<String, dynamic>.from(rawData['data'] as Map);
         }
+        return Map<String, dynamic>.from(rawData);
       }
 
       throw Exception('Unexpected response format: ${rawData.runtimeType}');
@@ -531,52 +550,41 @@ class ApiService {
     }
   }
 
+  Future<MultipartFile> _prepareEvidencePart(File file) async {
+    if (!await file.exists()) throw Exception('File bukti tidak ditemukan.');
+    final fileName = path.basename(file.path).toLowerCase();
+    final isPhoto = isEvidencePhoto(fileName);
+    const documentExtensions = {'.pdf', '.doc', '.docx', '.xls', '.xlsx'};
+    if (!isPhoto && !documentExtensions.contains(path.extension(fileName))) {
+      throw Exception(
+        'Format bukti harus JPEG, PNG, PDF, DOC/DOCX, atau XLS/XLSX.',
+      );
+    }
+
+    final size = await file.length();
+    if (isPhoto && size > evidenceImageTargetBytes) {
+      final compressed =
+          await compute(compressEvidenceImage, await file.readAsBytes());
+      final baseName = path.basenameWithoutExtension(fileName);
+      return MultipartFile.fromBytes(
+        compressed.bytes,
+        filename: '$baseName${compressed.extension}',
+        contentType:
+            DioMediaType('image', compressed.extension == '.png' ? 'png' : 'jpeg'),
+      );
+    }
+    if (size > AppConfig.maxFileSize) {
+      throw Exception('Ukuran file maksimal 10 MB.');
+    }
+    return MultipartFile.fromFile(file.path, filename: fileName);
+  }
+
   // POST Upload Evidence
   Future<Map<String, dynamic>> uploadEvidence(String activityId, File file) async {
     try {
-      print('DEBUG uploadEvidence: Starting upload for activityId=$activityId, filePath=${file.path}');
-
-      // Check if file exists
-      final fileExists = await file.exists();
-      print('DEBUG uploadEvidence: File exists=$fileExists');
-      if (!fileExists) {
-        throw Exception('File does not exist at path: ${file.path}');
-      }
-
-      // Validate file size (max 10MB)
-      final fileSize = await file.length();
-      print('DEBUG uploadEvidence: File size=$fileSize bytes (${(fileSize / 1024 / 1024).toStringAsFixed(2)} MB)');
-      if (fileSize > 10 * 1024 * 1024) {
-        throw Exception('File size exceeds 10MB limit');
-      }
-
-      // Validate file type
-      final fileName = file.path.split('/').last.toLowerCase();
-      print('DEBUG uploadEvidence: File name=$fileName');
-      final isValidType = fileName.endsWith('.jpg') ||
-          fileName.endsWith('.jpeg') ||
-          fileName.endsWith('.png') ||
-          fileName.endsWith('.pdf') ||
-          fileName.endsWith('.doc') ||
-          fileName.endsWith('.docx') ||
-          fileName.endsWith('.xls') ||
-          fileName.endsWith('.xlsx');
-
-      if (!isValidType) {
-        throw Exception('Only JPEG, PNG, PDF, DOC/DOCX, XLS/XLSX files are allowed');
-      }
-
-      // Prepare multipart form data
-      FormData formData = FormData.fromMap({
-        'file': await MultipartFile.fromFile(
-          file.path,
-          filename: fileName,
-        ),
-      });
-
-      print('DEBUG uploadEvidence: Uploading file=$fileName to /activity/$activityId/upload-evidence');
-      print('DEBUG uploadEvidence: FormData fields=${formData.fields.length}, files=${formData.files.length}');
-      print('DEBUG uploadEvidence: FormData file=$fileName, fileSize=${await file.length()} bytes');
+      final evidence = await _prepareEvidencePart(file);
+      final formData = FormData.fromMap({'file': evidence});
+      print('DEBUG uploadEvidence: Sending ${evidence.length} bytes');
 
       final response = await _dio.post(
         '/activity/$activityId/upload-evidence',
@@ -721,9 +729,11 @@ class ApiService {
     String? location,
     String? startDate,
     String? endDate,
+    String shiftType = 'REGULER',
   }) async {
     try {
       final data = <String, dynamic>{
+        'shiftType': shiftType,
         'workPlanId': workPlanId,
       };
       if (title != null && title.isNotEmpty) data['title'] = title;
@@ -932,6 +942,7 @@ class ApiService {
         description: data['description'],
         location: data['location'],
         notes: data['notes'], title: '',
+        shiftType: data['shiftType'] ?? 'REGULER',
       );
     } catch (e) {
       // Fallback to old endpoint if it exists
@@ -955,15 +966,11 @@ class ApiService {
     } catch (e) {
       // Fallback to old endpoint
       try {
-        String fileName = imageFile.path.split('/').last;
-
-        FormData formData = FormData.fromMap({
+        final evidence = await _prepareEvidencePart(imageFile);
+        final formData = FormData.fromMap({
           'status': 'done',
           'end_time': endTime,
-          'evidence': await MultipartFile.fromFile(
-            imageFile.path,
-            filename: fileName,
-          ),
+          'evidence': evidence,
           '_method': 'PUT',
         });
 

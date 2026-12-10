@@ -9,6 +9,7 @@ import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_text_styles.dart';
 import '../../../data/models/activity_model.dart';
 import '../../../logic/activity_provider.dart';
+import '../../shared/widgets/late_badge.dart';
 import 'activity_form_screen.dart';
 
 class ActivityListScreen extends StatefulWidget {
@@ -29,6 +30,42 @@ List<ActivityModel> sortActivitiesByNewest(List<ActivityModel> activities) {
 class _ActivityListScreenState extends State<ActivityListScreen> {
   static const int _pageSize = 10;
   int _currentPage = 1;
+  Map<String, dynamic>? _scheduleContext;
+  bool _checkingSchedule = false;
+
+  Future<Map<String, dynamic>?> _loadSchedule() async {
+    try {
+      final result = await context.read<ActivityProvider>().getActivityScheduleContext();
+      if (mounted) setState(() => _scheduleContext = result);
+      return result;
+    } catch (_) {
+      if (mounted) setState(() => _scheduleContext = null);
+      return null;
+    }
+  }
+
+  Widget _scheduleInfo() {
+    final schedule = _scheduleContext?['schedule'];
+    final message = _scheduleContext?['message'];
+    if (schedule is! Map) {
+      return Text(message is String
+          ? message
+          : 'Jadwal belum tersedia. Tarik untuk memuat ulang.');
+    }
+    DateTime wita(String value) => DateTime.parse(value).toUtc().add(const Duration(hours: 8));
+    final start = wita(schedule['startTime'] as String);
+    final end = wita(schedule['endTime'] as String);
+    final time = DateFormat('HH.mm');
+    final nextDay = start.day == end.day ? '' : ' (hari berikutnya)';
+    final label = ShiftType.fromJson(schedule['shiftType']).label;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text('Shift $label · ${time.format(start)}–${time.format(end)} WITA$nextDay'),
+        if (message is String) Text(message),
+      ],
+    );
+  }
 
   // Clock & location state
   String _currentTime = DateFormat('HH.mm').format(DateTime.now());
@@ -42,6 +79,7 @@ class _ActivityListScreenState extends State<ActivityListScreen> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       context.read<ActivityProvider>().loadAllActivities();
     });
+    _loadSchedule();
     _initClock();
     _fetchLocation();
   }
@@ -149,7 +187,7 @@ class _ActivityListScreenState extends State<ActivityListScreen> {
       ),
       body: RefreshIndicator(
         onRefresh: () async {
-          await context.read<ActivityProvider>().loadAllActivities();
+          await Future.wait([context.read<ActivityProvider>().loadAllActivities(), _loadSchedule()]);
         },
         child: SingleChildScrollView(
           padding: const EdgeInsets.all(20),
@@ -157,6 +195,8 @@ class _ActivityListScreenState extends State<ActivityListScreen> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               _buildHeaderCard(),
+              const SizedBox(height: 12),
+              _scheduleInfo(),
               const SizedBox(height: 12),
               _buildAddActivityButton(),
               const SizedBox(height: 20),
@@ -348,7 +388,7 @@ class _ActivityListScreenState extends State<ActivityListScreen> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(
-          DateFormat('dd MMM yyyy').format(activity.createdAt),
+          DateFormat('dd MMM yyyy').format(activity.workDate),
           style: AppTextStyles.bodySmall,
         ),
         const SizedBox(height: 4),
@@ -358,6 +398,12 @@ class _ActivityListScreenState extends State<ActivityListScreen> {
           maxLines: 2,
           overflow: TextOverflow.ellipsis,
         ),
+        const SizedBox(height: 6),
+        _buildShiftBadge(activity.shiftType),
+        if (activity.isLate) ...[
+          const SizedBox(height: 6),
+          const LateBadge(),
+        ],
         if (activity.status == ActivityStatus.rejected && (activity.rejectionReason != null && activity.rejectionReason!.isNotEmpty))
           Padding(
             padding: const EdgeInsets.only(top: 6.0),
@@ -369,6 +415,29 @@ class _ActivityListScreenState extends State<ActivityListScreen> {
             child: Text('Alasan pembatalan: ${activity.rejectionReason}', style: AppTextStyles.bodySmall.copyWith(color: Colors.redAccent)),
           ),
       ],
+    );
+  }
+
+  Widget _buildShiftBadge(ShiftType shift) {
+    final color = switch (shift) {
+      ShiftType.reguler => Colors.grey.shade800,
+      ShiftType.pagi => Colors.brown.shade700,
+      ShiftType.siang => Colors.deepOrange.shade900,
+      ShiftType.malam => Colors.indigo.shade700,
+    };
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.08),
+        border: Border.all(color: color.withValues(alpha: 0.35)),
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+        child: Text(
+          shift.label,
+          style: AppTextStyles.bodySmall.copyWith(color: color),
+        ),
+      ),
     );
   }
 
@@ -423,11 +492,44 @@ class _ActivityListScreenState extends State<ActivityListScreen> {
 
   Future<void> _navigateToActivityForm(String? activityId, {required bool readOnly, bool finish = false}) async {
     final provider = context.read<ActivityProvider>();
+    if (_checkingSchedule) return;
+    Map<String, dynamic>? timing;
+    final activity = activityId == null ? null : provider.getActivityById(activityId);
+    if (activityId == null || finish || activity?.status == ActivityStatus.inProgress) {
+      _checkingSchedule = true;
+      try {
+        timing = activityId == null
+            ? await _loadSchedule()
+            : await provider.getActivityScheduleContext(
+                provider.getActivityById(activityId)?.serverId ?? activityId,
+              );
+      } catch (_) {
+        timing = null;
+      } finally {
+        _checkingSchedule = false;
+      }
+      if (!mounted) return;
+      final canFinish = timing?['canFinish'] == true;
+      final isLate = timing?['isLate'] == true;
+      final canStart = timing?['canStart'] == true;
+      final canProceed = activityId == null ? canStart : canFinish && (finish || !isLate);
+      if (!canProceed) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text(timing?['message'] as String? ??
+              (isLate ? 'Aktivitas terlambat hanya bisa diselesaikan.' : 'Jadwal belum bisa dicek. Coba lagi.')),
+        ));
+        return;
+      }
+    }
+    final schedule = timing?['schedule'];
+    final isLate = timing?['isLate'] == true;
     final result = await Navigator.push<bool?>(
       context,
       MaterialPageRoute(
         builder: (context) => ActivityFormScreen(
           activityId: activityId,
+          scheduledShift: schedule is Map ? ShiftType.fromJson(schedule['shiftType']) : null,
+          isLateCompletion: isLate,
           isEditMode: !finish && (activityId != null), // edit when not finishing
           readOnly: readOnly,
         ),
@@ -438,7 +540,7 @@ class _ActivityListScreenState extends State<ActivityListScreen> {
     if (result == true) {
       await provider.loadAllActivities();
       await provider.loadActivityStats();
-      setState(() {});
+      if (mounted) setState(() {});
     }
   }
 }

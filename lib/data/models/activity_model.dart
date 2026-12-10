@@ -2,15 +2,33 @@
 enum ActivityStatus { inProgress, inVerification, done, rejected, cancelled }
 enum ActivityType { fieldWork, officeWork, meeting, other }
 
+enum ShiftType {
+  reguler('REGULER', 'Reguler'),
+  pagi('PAGI', 'Pagi'),
+  siang('SIANG', 'Siang'),
+  malam('MALAM', 'Malam');
+
+  const ShiftType(this.apiValue, this.label);
+  final String apiValue;
+  final String label;
+
+  static ShiftType fromJson(Object? value) => ShiftType.values.firstWhere(
+    (shift) => shift.apiValue == value?.toString().toUpperCase(),
+    orElse: () => ShiftType.reguler,
+  );
+}
+
 class ActivityModel {
   final String id; // local id (may be timestamp or server uuid)
   final String? serverId; // explicit server uuid mapping
   final String? workPlanId;
+  final ShiftType shiftType;
   final String title;
   final String rhk;
   final String description;
   final ActivityType? activityType;
   final DateTime startTime;
+  final DateTime workDate;
   final DateTime createdAt;
   final DateTime? endTime;
   final String? evidencePath;
@@ -19,6 +37,8 @@ class ActivityModel {
   final String? location;
   final String? notes;
   final int? duration;
+  final String? lateReason;
+  final DateTime? scheduledShiftEnd;
   final String? rejectionReason; // new: store server-provided rejection reason
   /// Server-computed deadline for verifier action. Set when the activity
   /// transitions to inVerification (clock-out + 7 business days, accounting
@@ -35,10 +55,12 @@ class ActivityModel {
     this.serverId,
     this.workPlanId,
     required this.title,
+    this.shiftType = ShiftType.reguler,
     required this.rhk,
     required this.description,
     this.activityType,
     required this.startTime,
+    DateTime? workDate,
     required this.createdAt,
     this.endTime,
     this.evidencePath,
@@ -48,9 +70,30 @@ class ActivityModel {
     this.notes,
     this.duration,
     this.rejectionReason,
+    this.lateReason,
+    this.scheduledShiftEnd,
     this.expiresAt,
     this.verifiedAt,
-  });
+  }) : workDate = workDate ?? witaWorkDate(startTime);
+
+  static DateTime witaWorkDate(DateTime timestamp) {
+    final wita = timestamp.toUtc().add(const Duration(hours: 8));
+    return DateTime.utc(wita.year, wita.month, wita.day);
+  }
+
+  static DateTime? parseWorkDate(Map<String, dynamic> json) {
+    final cached = DateTime.tryParse(json['work_date']?.toString() ?? '');
+    if (cached != null) {
+      return DateTime.utc(cached.year, cached.month, cached.day);
+    }
+    final raw = json['date']?.toString();
+    final timestamp = raw == null ? null : DateTime.tryParse(raw);
+    if (timestamp == null) return null;
+    if (raw!.length == 10) {
+      return DateTime.utc(timestamp.year, timestamp.month, timestamp.day);
+    }
+    return witaWorkDate(timestamp);
+  }
 
   String get activityTypeString {
     switch (activityType) {
@@ -71,6 +114,11 @@ class ActivityModel {
     if (endTime == null) return Duration.zero;
     return endTime!.difference(startTime);
   }
+
+  bool get isLate => lateReason?.trim().isNotEmpty == true ||
+      (status == ActivityStatus.inProgress &&
+          scheduledShiftEnd != null &&
+          DateTime.now().isAfter(scheduledShiftEnd!.add(const Duration(hours: 4))));
 
   /// Calendar days remaining until `expiresAt`. Rounded up so a deadline
   /// 30 minutes from now still reads as "1 day left". Returns null when the
@@ -294,12 +342,14 @@ class ActivityModel {
           json['workplan'] ??
           (json['workPlan'] is Map ? (json['workPlan'] as Map)['id'] : null)
         )?.toString(),
+        shiftType: ShiftType.fromJson(json['shiftType']),
         title: json['title'] ?? json['description'] ?? '',
         rhk: _extractRhk(json),
         description: json['description'] ?? '',
         activityType: activityType,
         createdAt: _parseDateTime(json['createdAt'] ?? json['created_at']),
         startTime: startTime,
+        workDate: parseWorkDate(json),
         endTime: endTime,
         evidencePath: json['evidence_path'],
         evidenceUrl: evidenceUrl,
@@ -316,6 +366,8 @@ class ActivityModel {
           json['total_duration']
         ),
         rejectionReason: rejectionReason,
+        lateReason: json['lateReason'] as String?,
+        scheduledShiftEnd: DateTime.tryParse(json['scheduledShiftEnd']?.toString() ?? ''),
         expiresAt: expiresAt,
         verifiedAt: verifiedAt,
       );
@@ -417,11 +469,13 @@ class ActivityModel {
       'id': id,
       if (workPlanId != null) 'workPlanId': workPlanId,
       'title': title,
+      'shiftType': shiftType.apiValue,
       'rhk': rhk,
       'description': description,
       if (activityTypeStr != null) 'activityType': activityTypeStr,
       'clockInAt': startTime.toIso8601String(),
       'start_time': startTime.toIso8601String(),
+      'work_date': workDate.toIso8601String(),
       if (endTime != null) 'clockOutAt': endTime!.toIso8601String(),
       if (endTime != null) 'end_time': endTime!.toIso8601String(),
       if (evidencePath != null) 'evidence_path': evidencePath,
@@ -431,6 +485,8 @@ class ActivityModel {
       if (notes != null) 'notes': notes,
       if (duration != null) 'duration': duration,
       if (rejectionReason != null) 'rejection_reason': rejectionReason,
+      if (lateReason != null) 'lateReason': lateReason,
+      if (scheduledShiftEnd != null) 'scheduledShiftEnd': scheduledShiftEnd!.toIso8601String(),
       if (expiresAt != null) 'expires_at': expiresAt!.toIso8601String(),
       if (verifiedAt != null) 'verifiedAt': verifiedAt!.toIso8601String(),
       if (verifiedAt != null) 'verified_at': verifiedAt!.toIso8601String(),
@@ -438,6 +494,7 @@ class ActivityModel {
   }
 
   ActivityModel copyWith({
+    ShiftType? shiftType,
     String? workPlanId,
     String? title,
     String? rhk,
@@ -460,10 +517,12 @@ class ActivityModel {
       serverId: serverId,
       workPlanId: workPlanId ?? this.workPlanId,
       title: title ?? this.title,
+      shiftType: shiftType ?? this.shiftType,
       rhk: rhk ?? this.rhk,
       description: description ?? this.description,
       activityType: activityType ?? this.activityType,
       startTime: startTime ?? this.startTime,
+      workDate: workDate,
       createdAt: createdAt,
       endTime: endTime ?? this.endTime,
       evidencePath: evidencePath ?? this.evidencePath,
@@ -473,6 +532,8 @@ class ActivityModel {
       notes: notes ?? this.notes,
       duration: duration ?? this.duration,
       rejectionReason: rejectionReason ?? this.rejectionReason,
+      lateReason: lateReason,
+      scheduledShiftEnd: scheduledShiftEnd,
       expiresAt: expiresAt ?? this.expiresAt,
       verifiedAt: verifiedAt ?? this.verifiedAt,
     );

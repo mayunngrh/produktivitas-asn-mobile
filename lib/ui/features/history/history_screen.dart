@@ -105,7 +105,7 @@ class HistoryScreen extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      DateFormat('dd MMM yyyy').format(activity.startTime), // Sub-date
+                      DateFormat('dd MMM yyyy').format(activity.workDate), // Sub-date
                       style: AppTextStyles.bodySmall.copyWith(fontSize: 10),
                     ),
                     const SizedBox(height: 4),

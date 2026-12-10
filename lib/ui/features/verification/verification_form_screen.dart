@@ -53,8 +53,10 @@ class _VerificationFormScreenState extends State<VerificationFormScreen> {
         try {
           final match = cached.firstWhere((a) => a.id == widget.activityId);
           debugPrint('✅ Found activity in cache with rhk="${match.rhk}"');
-          _triggerWorkplanLoad(match);
-          return match;
+          if (match.evidenceUrl?.trim().isNotEmpty == true) {
+            _triggerWorkplanLoad(match);
+            return match;
+          }
         } catch (_) {
           // not in cache — fall through to network fetch
         }
@@ -207,11 +209,8 @@ class _VerificationFormScreenState extends State<VerificationFormScreen> {
       // Don't send Authorization header to storage server, it may return 401
       final dio = Dio();
 
-      // Only add auth token if URL is from our API server (not storage)
-      final isStorageUrl = url.contains(AppConfig.storageBaseUrl) ||
-          url.contains('cloudinary.com') ||
-          url.contains('res.cloudinary.com');
-      if (!isStorageUrl) {
+      final isApiOrigin = Uri.parse(url).origin == Uri.parse(AppConfig.baseUrl).origin;
+      if (isApiOrigin) {
         final token = await const FlutterSecureStorage().read(key: 'auth_token');
         if (token != null) {
           dio.options.headers['Authorization'] = 'Bearer $token';
@@ -219,7 +218,6 @@ class _VerificationFormScreenState extends State<VerificationFormScreen> {
       }
 
       print('📥 DEBUG _downloadFile: Starting download from $url');
-      print('   Storage URL: $isStorageUrl');
       print('   Save path: $filePath');
 
       await dio.download(
@@ -388,13 +386,19 @@ class _VerificationFormScreenState extends State<VerificationFormScreen> {
                   style: fieldText,
                 ),
                 const SizedBox(height: 12),
-                const Text('Durasi', style: labelText),
+                Text(activity.lateReason == null ? 'Durasi' : 'Selang waktu sampai diselesaikan', style: labelText),
                 const SizedBox(height: 4),
                 _ReadonlyField(
                   initialValue: _formatDurationFromModel(activity),
                   style: fieldText,
                 ),
-                _LocationRow(location: activity.location),
+                if (activity.lateReason != null) ...[
+                  const SizedBox(height: 12),
+                  const Text('Terlambat · Alasan keterlambatan', style: labelText),
+                  const SizedBox(height: 4),
+                  _ReadonlyField(initialValue: activity.lateReason!, style: fieldText, highlight: true, maxLines: 4),
+                ],
+                ActivityLocationRow(location: activity.location),
                 // Verifier-approval timestamp. Prefer the just-captured local
                 // value (set on successful approve in this session) so the
                 // verifier sees feedback without a refresh; fall back to the
@@ -424,7 +428,7 @@ class _VerificationFormScreenState extends State<VerificationFormScreen> {
                       if (src == null) return;
                       Navigator.of(context).push(
                         MaterialPageRoute(
-                          builder: (_) => _EvidenceViewer(
+                          builder: (_) => EvidenceViewer(
                             source: src,
                             onDownload: (url, fileName) => _downloadFile(url, fileName),
                           ),
@@ -532,9 +536,12 @@ class _VerificationFormScreenState extends State<VerificationFormScreen> {
   }
 
   String _formatDateTime(ActivityModel activity) {
-    final startTime = DateFormat('dd MMM yyyy, HH:mm').format(activity.startTime);
-    if (activity.endTime != null) {
-      final endTime = DateFormat('HH:mm').format(activity.endTime!);
+    final start = activity.startTime;
+    final startTime = DateFormat('dd MMM yyyy, HH:mm').format(start);
+    final end = activity.endTime;
+    if (end != null) {
+      final sameDay = start.year == end.year && start.month == end.month && start.day == end.day;
+      final endTime = DateFormat(sameDay ? 'HH:mm' : 'dd MMM yyyy, HH:mm').format(end);
       return '$startTime - $endTime';
     }
     return startTime;
@@ -562,7 +569,7 @@ class _VerificationFormScreenState extends State<VerificationFormScreen> {
       return _formatDuration(d.inSeconds);
     }
     // Fallback: use raw duration field from server
-    return _formatDuration(activity.duration);
+    return _formatDuration(activity.duration == null ? null : activity.duration! * 60);
   }
 }
 
@@ -570,11 +577,13 @@ class _ReadonlyField extends StatelessWidget {
   final String initialValue;
   final TextStyle style;
   final int maxLines;
+  final bool highlight;
 
   const _ReadonlyField({
     required this.initialValue,
     required this.style,
     this.maxLines = 1,
+    this.highlight = false,
   });
 
   @override
@@ -587,19 +596,19 @@ class _ReadonlyField extends StatelessWidget {
       decoration: InputDecoration(
         isDense: true,
         filled: true,
-        fillColor: Colors.white,
+        fillColor: highlight ? const Color(0xFFFFEBEE) : Colors.white,
         contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
         border: OutlineInputBorder(
           borderRadius: BorderRadius.circular(6),
-          borderSide: BorderSide(color: Colors.grey.shade300),
+          borderSide: BorderSide(color: highlight ? const Color(0xFFCC1717) : Colors.grey.shade300),
         ),
         enabledBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(6),
-          borderSide: BorderSide(color: Colors.grey.shade300),
+          borderSide: BorderSide(color: highlight ? const Color(0xFFCC1717) : Colors.grey.shade300),
         ),
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(6),
-          borderSide: BorderSide(color: Colors.grey.shade500),
+          borderSide: BorderSide(color: highlight ? const Color(0xFFCC1717) : Colors.grey.shade500),
         ),
       ),
     );
@@ -658,11 +667,12 @@ class _RejectReasonDialogState extends State<_RejectReasonDialog> {
 }
 
 // Simple full-screen evidence viewer
-class _EvidenceViewer extends StatelessWidget {
+class EvidenceViewer extends StatelessWidget {
   final String source;
   final Function(String, String)? onDownload;
 
-  const _EvidenceViewer({
+  const EvidenceViewer({
+    super.key,
     required this.source,
     this.onDownload,
   });
@@ -725,15 +735,13 @@ class _EvidenceViewer extends StatelessWidget {
                       ? Image.network(
                     source,
                     fit: BoxFit.contain,
-                    cacheWidth: 800,
-                    cacheHeight: 800,
+                    cacheWidth: 1600,
                     errorBuilder: (context, error, stack) => const _EvidenceError(),
                   )
                       : Image.file(
                     File(source),
                     fit: BoxFit.contain,
-                    cacheWidth: 800,
-                    cacheHeight: 800,
+                    cacheWidth: 1600,
                     errorBuilder: (context, error, stack) => const _EvidenceError(),
                   ),
                 );
@@ -841,14 +849,28 @@ class _EvidenceError extends StatelessWidget {
 /// Renders the activity's clock-in coordinates with a tap-to-open Maps button.
 /// Silently hides itself when the stored value is missing or unparseable so
 /// older records (clocked in before the feature shipped) don't show an empty row.
-class _LocationRow extends StatelessWidget {
+class ActivityLocationRow extends StatelessWidget {
   final String? location;
-  const _LocationRow({required this.location});
+  const ActivityLocationRow({super.key, required this.location});
 
   @override
   Widget build(BuildContext context) {
     final coords = _parseCoords(location);
-    if (coords == null) return const SizedBox.shrink();
+    if (coords == null) {
+      final value = location?.trim();
+      if (value == null || value.isEmpty) return const SizedBox.shrink();
+      return Padding(
+        padding: const EdgeInsets.only(top: 12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text('Lokasi Mulai Aktivitas', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w500)),
+            const SizedBox(height: 4),
+            Text(value),
+          ],
+        ),
+      );
+    }
     final (lat, lng) = coords;
 
     return Padding(

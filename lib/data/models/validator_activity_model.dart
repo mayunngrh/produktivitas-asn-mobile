@@ -35,6 +35,7 @@ class ValidatorActivityModel extends ActivityModel {
     required super.description,
     super.activityType,
     required super.startTime,
+    super.workDate,
     required super.createdAt,
     super.endTime,
     super.evidencePath,
@@ -44,6 +45,8 @@ class ValidatorActivityModel extends ActivityModel {
     super.notes,
     super.duration,
     super.rejectionReason,
+    super.lateReason,
+    super.scheduledShiftEnd,
     super.expiresAt,
     super.verifiedAt,
     this.activityUserId,
@@ -162,6 +165,7 @@ class ValidatorActivityModel extends ActivityModel {
       description: json['description'] ?? '',
       activityType: activityType,
       createdAt: _parseDateTime(json['createdAt'] ?? json['created_at']),
+      workDate: ActivityModel.parseWorkDate(json),
       startTime: DateTime.parse(
         json['clockInTime'] ??
         json['clockInAt'] ??
@@ -201,6 +205,8 @@ class ValidatorActivityModel extends ActivityModel {
         ? Map<String, dynamic>.from(json['verificationStatus'])
         : null,
       rejectionReason: rejectionReason,
+      lateReason: json['lateReason'] as String?,
+      scheduledShiftEnd: DateTime.tryParse(json['scheduledShiftEnd']?.toString() ?? ''),
       expiresAt: expiresAt,
       verifiedAt: verifiedAt,
     );

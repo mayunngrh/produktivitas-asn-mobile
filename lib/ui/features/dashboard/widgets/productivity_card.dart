@@ -6,57 +6,31 @@ import '../../../../core/theme/app_text_styles.dart';
 import '../../../../logic/asn_provider.dart';
 
 class ProductivityCard extends StatelessWidget {
-  final int? completedActivitiesThisMonth;
-  final double? baseTppValue;
+  final double? productivity;
 
   const ProductivityCard({
     super.key,
-    this.completedActivitiesThisMonth,
-    this.baseTppValue,
+    this.productivity,
   });
 
   @override
   Widget build(BuildContext context) {
     final asnProvider = context.watch<AsnProvider>();
-
-    // Count unique days with completed activities this month
-    // (not total activities, but unique days)
-    final completedDays =
-        completedActivitiesThisMonth ?? asnProvider.completedActivitiesThisMonth ?? 0;
-
-    // Get workdays from instansi configuration, fallback to 20 if not available
-    final workdays = asnProvider.workdays ?? 20;
-
-    // DEBUG: Log workdays source and calculation
-    debugPrint('═══════════════════════════════════════');
-    debugPrint('🔵 WORKDAYS DEBUG START');
-    debugPrint('   ASN ID: ${asnProvider.currentAsn?.id}');
-    debugPrint('   Instansi ID: ${asnProvider.currentAsn?.instansiId}');
-    debugPrint('   Instansi Name: ${asnProvider.instansiName}');
-    debugPrint('   Workdays from provider: ${asnProvider.workdays}');
-    debugPrint('   Workdays used in calculation: $workdays');
-    debugPrint('   Completed days this month: $completedDays');
-    debugPrint('   Raw completedActivitiesThisMonth param: $completedActivitiesThisMonth');
-    debugPrint('   Provider completedActivitiesThisMonth: ${asnProvider.completedActivitiesThisMonth}');
-    debugPrint('═══════════════════════════════════════');
-
-    // Productivity = (completed days / workdays) * 100
-    final productivity = completedDays > 0
-        ? (completedDays / workdays) * 100
-        : 0.0;
-
-    // DEBUG: Log productivity calculation
-    debugPrint('🔵 PRODUCTIVITY CALCULATION:');
-    debugPrint('   Formula: ($completedDays / $workdays) * 100');
-    debugPrint('   Result: ${productivity.toStringAsFixed(2)}%');
-    debugPrint('═══════════════════════════════════════');
+    final score = productivity;
 
     final now = DateTime.now();
     final monthName = _getIndonesianMonth(now.month);
 
-    final baseTpp = (asnProvider.nilaiTpp ?? baseTppValue) ?? 5000000;
-    final estimatedTpp = (baseTpp * 0.60) * (productivity / 100);
-    final formattedTpp = _formatRupiah(estimatedTpp);
+    final baseTpp = asnProvider.nilaiTpp;
+    final estimatedTpp = baseTpp != null && score != null
+        ? baseTpp * 0.60 * (score / 100)
+        : null;
+    final formattedTpp =
+        estimatedTpp == null ? '—' : '${_formatRupiah(estimatedTpp)}*';
+    final tppLabel =
+        baseTpp == null && !asnProvider.isLoading && asnProvider.error == null
+            ? 'TPP penuh belum diatur'
+            : 'Perkiraan TPP Bulan $monthName: $formattedTpp';
 
     final isVerifier = (asnProvider.assessmentType == 'ASSESS' ||
         asnProvider.assessmentType == 'ASSESS_AND_ASSESSED');
@@ -87,7 +61,7 @@ class ProductivityCard extends StatelessWidget {
               ),
               const SizedBox(height: 8),
               Text(
-                "${productivity.toStringAsFixed(1)}%",
+                score == null ? '—' : '${score.toStringAsFixed(1)}%',
                 style: AppTextStyles.h1.copyWith(
                   fontSize: 48,
                   color: Colors.white,
@@ -96,7 +70,7 @@ class ProductivityCard extends StatelessWidget {
               ),
               const SizedBox(height: 16),
               Text(
-                "Perkiraan TPP Bulan $monthName : $formattedTpp*",
+                tppLabel,
                 style: AppTextStyles.bodySmall.copyWith(
                   color: Colors.white.withValues(alpha: 0.9),
                   fontSize: 10,
@@ -105,7 +79,8 @@ class ProductivityCard extends StatelessWidget {
               const SizedBox(height: 6),
               if (isVerifier)
                 Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                   decoration: BoxDecoration(
                     color: Colors.white.withValues(alpha: 0.15),
                     borderRadius: BorderRadius.circular(12),

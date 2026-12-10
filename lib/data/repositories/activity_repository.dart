@@ -248,21 +248,8 @@ class ActivityRepository {
     String? description,
     String? location,
     String? notes,
+    String shiftType = 'REGULER',
   }) async {
-    // Generate temporary local activity
-    final tempActivity = ActivityModel(
-      id: DateTime.now().millisecondsSinceEpoch.toString(),
-      workPlanId: workPlanId,
-      title: title,
-      rhk: '-',
-      description: description ?? '',
-      startTime: DateTime.now(),
-      createdAt: DateTime.now(),
-      status: ActivityStatus.inProgress,
-      location: location,
-      notes: notes,
-    );
-
     if (await _hasInternet()) {
       try {
         // Use the dedicated clock-in endpoint only. Do NOT fallback to
@@ -271,6 +258,7 @@ class ActivityRepository {
         // produce a duplicate.
         final serverDataRaw = await _api_service_clockin_safe(
           title: title,
+          shiftType: shiftType,
           workPlanId: workPlanId,
           description: description,
           location: location,
@@ -297,8 +285,7 @@ class ActivityRepository {
         rethrow;
       }
     } else {
-      await _localDb.saveActivity(tempActivity, isSynced: false);
-      return tempActivity;
+      throw StateError('Sambungkan ke internet untuk mengecek jadwal dan mulai aktivitas.');
     }
   }
 
@@ -310,10 +297,12 @@ class ActivityRepository {
     String? description,
     String? location,
     String? notes,
+    String shiftType = 'REGULER',
   }) async {
     try {
       final raw = await _apiService.clockIn(
         title: title,
+        shiftType: shiftType,
         workPlanId: workPlanId,
         description: description,
         location: location,
@@ -357,64 +346,29 @@ class ActivityRepository {
   // ---------------------------------------------------------------------------
   // CLOCK OUT (End Activity)
   // ---------------------------------------------------------------------------
+  Future<Map<String, dynamic>> getActivityScheduleContext([String? activityId]) =>
+      _apiService.getActivityScheduleContext(activityId);
+
   Future<ActivityModel> clockOut(
     String activityId, {
     String? notes,
     String? location,
+    String? lateReason,
   }) async {
-    if (await _hasInternet()) {
-      try {
-        // Try to find local activity and resolve server id
-        final localActivities = await _localDb.getAllActivities();
-        final local = localActivities.firstWhere((a) => a.id == activityId);
-        final idForServer = _resolveServerId(local);
-
-        final serverData = await _apiService.clockOut(
-          idForServer,
-          notes: notes,
-          location: location,
-        );
-        final activity = ActivityModel.fromJson(serverData);
-        await _localDb.saveActivity(activity, isSynced: true);
-        return activity;
-      } catch (e) {
-        print('Failed to clock out online, saving locally: $e');
-        return await _saveClockOutLocally(activityId, notes, location);
-      }
-    } else {
-      return await _saveClockOutLocally(activityId, notes, location);
-    }
-  }
-
-  Future<ActivityModel> _saveClockOutLocally(
-    String activityId,
-    String? notes,
-    String? location,
-  ) async {
-    final allActivities = await _localDb.getAllActivities();
-    ActivityModel? existing;
-
-    try {
-      existing = allActivities.firstWhere((a) => a.id == activityId);
-    } catch (e) {
-      throw Exception('Activity not found');
-    }
-
-    final updated = existing.copyWith(
-      endTime: DateTime.now(),
-      status: ActivityStatus.done,
-      notes: notes ?? existing.notes,
-      location: location ?? existing.location,
-      duration: DateTime.now().difference(existing.startTime).inSeconds,
+    final local = await _localDb.getAllActivities();
+    final matches = local.where((activity) => activity.id == activityId);
+    final serverId = matches.isEmpty ? activityId : _resolveServerId(matches.first);
+    final data = await _apiService.clockOut(
+      serverId,
+      notes: notes,
+      location: location,
+      lateReason: lateReason,
     );
-
-    await _localDb.saveActivity(updated, isSynced: false);
-    return updated;
+    final activity = ActivityModel.fromJson(data);
+    await _localDb.saveActivity(activity, isSynced: true);
+    return activity;
   }
 
-  // ---------------------------------------------------------------------------
-  // UPLOAD EVIDENCE
-  // ---------------------------------------------------------------------------
   Future<ActivityModel> uploadEvidence(String activityId, File file) async {
     print('🔵 DEBUG repo.uploadEvidence: Starting upload');
     print('   Activity ID: $activityId');
@@ -495,8 +449,7 @@ class ActivityRepository {
       } catch (e, stackTrace) {
         print('❌ DEBUG repo.uploadEvidence: Upload failed online: $e');
         print('   Stack trace: $stackTrace');
-        print('Failed to upload evidence online, saving locally: $e');
-        return await _saveEvidenceLocally(activityId, file);
+        rethrow;
       }
     } else {
       print('⚠️ DEBUG repo.uploadEvidence: Offline, saving locally only');
@@ -543,12 +496,8 @@ class ActivityRepository {
 
   Future<Map<String, dynamic>> _calculateLocalStats() async {
     final activities = await _localDb.getAllActivities();
-    final now = DateTime.now();
-    final todayActivities = activities.where((a) {
-      return a.startTime.year == now.year &&
-          a.startTime.month == now.month &&
-          a.startTime.day == now.day;
-    }).toList();
+    final today = ActivityModel.witaWorkDate(DateTime.now());
+    final todayActivities = activities.where((activity) => activity.workDate == today);
 
     return {
       'total': activities.length,
@@ -770,6 +719,7 @@ class ActivityRepository {
 
           final serverData = await _apiService.createActivity(
             title: _ensureValidTitle(local.title),
+            shiftType: local.shiftType.apiValue,
             workPlanId: workPlanId,
             description: description,
             activityType: activityTypeMapped,
@@ -1052,6 +1002,7 @@ class ActivityRepository {
           try {
             final serverData = await _apiService.createActivity(
               title: _ensureValidTitle(activity.title),
+              shiftType: activity.shiftType.apiValue,
               workPlanId: activity.workPlanId ?? '',
               description: activity.description,
               activityType: _mapActivityTypeToServer(activity.activityType),
@@ -1295,6 +1246,7 @@ class ActivityRepository {
 
       final serverData = await _apiService.createActivity(
         title: _ensureValidTitle(localNonNull.title),
+        shiftType: localNonNull.shiftType.apiValue,
         workPlanId: localNonNull.workPlanId ?? '',
         description: localNonNull.description,
         activityType: _mapActivityTypeToServer(localNonNull.activityType),

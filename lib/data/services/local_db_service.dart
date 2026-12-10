@@ -18,8 +18,7 @@ class LocalDatabaseService {
     final dbPath = await getDatabasesPath();
     final path = join(dbPath, filePath);
 
-    // Bump version to 5 to add expires_at column for verification deadline
-    return await openDatabase(path, version: 5, onCreate: _createDB, onUpgrade: _upgradeDB);
+    return await openDatabase(path, version: 9, onCreate: _createDB, onUpgrade: _upgradeDB);
   }
 
   Future<void> _createDB(Database db, int version) async {
@@ -30,10 +29,12 @@ class LocalDatabaseService {
         server_id TEXT,
         workPlanId TEXT,
         title TEXT,
+        shiftType TEXT NOT NULL DEFAULT 'REGULER',
         rhk TEXT,
         description TEXT,
         activityType TEXT,
         start_time TEXT,
+        work_date TEXT,
         clockInAt TEXT,
         end_time TEXT,
         clockOutAt TEXT,
@@ -45,6 +46,8 @@ class LocalDatabaseService {
         duration INTEGER,
         is_synced INTEGER,
         rejection_reason TEXT,
+        lateReason TEXT,
+        scheduledShiftEnd TEXT,
         expires_at TEXT
       )
     ''');
@@ -55,6 +58,18 @@ class LocalDatabaseService {
 
   // Handle DB upgrades (v1 -> v2: add server_id), (v2 -> v3: add rejection_reason), (v3 -> v4: add indexes)
   Future<void> _upgradeDB(Database db, int oldVersion, int newVersion) async {
+    if (oldVersion < 9) {
+      await db.execute('ALTER TABLE activities ADD COLUMN scheduledShiftEnd TEXT');
+    }
+    if (oldVersion < 8) {
+      await db.execute('ALTER TABLE activities ADD COLUMN work_date TEXT');
+    }
+    if (oldVersion < 7) {
+      await db.execute('ALTER TABLE activities ADD COLUMN lateReason TEXT');
+    }
+    if (oldVersion < 6) {
+      await db.execute("ALTER TABLE activities ADD COLUMN shiftType TEXT NOT NULL DEFAULT 'REGULER'");
+    }
     if (oldVersion < 2) {
       try {
         await db.execute('ALTER TABLE activities ADD COLUMN server_id TEXT;');
@@ -95,10 +110,12 @@ class LocalDatabaseService {
       'server_id': activity.serverId,
       'workPlanId': activity.workPlanId,
       'title': activity.title,
+      'shiftType': activity.shiftType.apiValue,
       'rhk': activity.rhk,
       'description': activity.description,
       'activityType': activity.activityType?.toString(),
       'start_time': activity.startTime.toIso8601String(),
+      'work_date': activity.workDate.toIso8601String(),
       'clockInAt': activity.startTime.toIso8601String(),
       'end_time': activity.endTime?.toIso8601String(),
       'clockOutAt': activity.endTime?.toIso8601String(),
@@ -110,6 +127,8 @@ class LocalDatabaseService {
       'duration': activity.duration,
       'is_synced': isSynced ? 1 : 0,
       'rejection_reason': activity.rejectionReason,
+      'lateReason': activity.lateReason,
+      'scheduledShiftEnd': activity.scheduledShiftEnd?.toIso8601String(),
       'expires_at': activity.expiresAt?.toIso8601String(),
     };
 

@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:provider/provider.dart';
+import 'package:intl/intl.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../data/models/validator_activity_model.dart';
 import '../../../logic/activity_provider.dart';
@@ -10,6 +11,8 @@ import '../../../logic/auth_provider.dart';
 import '../../shared/inputs/custom_text_field.dart';
 import '../../../core/services/notification_service.dart';
 import '../../../data/models/activity_model.dart';
+import 'widgets/shift_type_selector.dart';
+import '../verification/verification_form_screen.dart' show EvidenceViewer, ActivityLocationRow;
 
 // Verification Status Enum
 enum VerificationStatus {
@@ -20,21 +23,23 @@ enum VerificationStatus {
 }
 
 class ActivityFormScreen extends StatefulWidget {
+  final ShiftType? scheduledShift;
+  final bool isLateCompletion;
   final String? activityId; // If null, we are STARTING. If exists, we are FINISHING.
   final VerificationStatus? initialStatus; // Initial verification status
   final bool isVerificatorMode; // If true, show verification actions instead of regular form
   final bool bypassVerificationState; // allow bypassing server state checks for verification
-  final bool bypassClockOutState; // NEW: allow bypassing server state checks for clock-out
   final bool isEditMode; // If true, open the screen to edit an existing activity
   final bool readOnly; // If true, render edit form as read-only (no save/delete)
 
   const ActivityFormScreen({
     super.key,
     this.activityId,
+    this.scheduledShift,
+    this.isLateCompletion = false,
     this.initialStatus,
     this.isVerificatorMode = false, // Default to regular employee mode
     this.bypassVerificationState = false, // Default: do not bypass
-    this.bypassClockOutState = false, // Default: do not bypass
     this.isEditMode = false,
     this.readOnly = false,
   });
@@ -44,6 +49,10 @@ class ActivityFormScreen extends StatefulWidget {
 }
 
 class _ActivityFormScreenState extends State<ActivityFormScreen> {
+  late ShiftType _shiftType = widget.scheduledShift ?? ShiftType.reguler;
+  final _lateReasonController = TextEditingController();
+  late bool _isLateCompletion = widget.isLateCompletion;
+
   // Clock-In fields
   final _titleController = TextEditingController();
   final _workPlanController = TextEditingController();
@@ -184,9 +193,21 @@ class _ActivityFormScreenState extends State<ActivityFormScreen> {
         final provider = context.read<ActivityProvider>();
 
         ActivityModel? activity = provider.getActivityById(widget.activityId!);
+        if ((widget.readOnly || widget.isEditMode) && activity?.status != ActivityStatus.inProgress) {
+          activity = await provider.getActivity(widget.activityId!) ?? activity;
+        }
 
         // If we found a local placeholder and it's not a UUID, attempt to ensure it has a server id
         activity ??= await provider.getActivity(widget.activityId!);
+        if (activity != null && !widget.isEditMode && !widget.readOnly && !widget.isVerificatorMode) {
+          try {
+            final timing = await provider.getActivityScheduleContext(activity.serverId ?? activity.id);
+            if (mounted) setState(() => _isLateCompletion = timing['isLate'] == true);
+          } catch (_) {
+            // The form checks again before submitting the activity.
+          }
+        }
+
 
         // If activity exists but the id looks like a local placeholder, try to create on server and update
         if (activity != null && !provider.looksLikeUuid(activity.id)) {
@@ -246,6 +267,7 @@ class _ActivityFormScreenState extends State<ActivityFormScreen> {
 
   @override
   void dispose() {
+    _lateReasonController.dispose();
     // Remove provider listener and dispose controllers
     try {
       context.read<ActivityProvider>().removeListener(_onProviderChanged);
@@ -261,13 +283,8 @@ class _ActivityFormScreenState extends State<ActivityFormScreen> {
 
   Future<void> _pickImage(ImageSource source) async {
     final picker = ImagePicker();
-    final picked = await picker.pickImage(
-      source: source,
-      imageQuality: 85,
-      maxWidth: 1920,
-      maxHeight: 1080,
-    );
-    if (picked != null) {
+    final picked = await picker.pickImage(source: source);
+    if (picked != null && mounted) {
       setState(() {
         _evidenceFile = File(picked.path);
       });
@@ -317,6 +334,7 @@ class _ActivityFormScreenState extends State<ActivityFormScreen> {
         }
 
         final newActivity = await provider.clockIn(
+          shiftType: _shiftType.apiValue,
           title: _titleController.text.trim(),
           workPlanId: _descriptionController.text.trim(), // Workplan ID from dropdown
           description: _workPlanController.text.trim(), // Activity description
@@ -338,6 +356,20 @@ class _ActivityFormScreenState extends State<ActivityFormScreen> {
           return;
         }
 
+        final completion = await provider.getActivityScheduleContext(activity.serverId ?? activity.id);
+        if (!mounted) return;
+        if (completion['canFinish'] != true) {
+          NotificationService.showError(completion['message'] as String? ?? 'Aktivitas belum bisa diselesaikan.');
+          return;
+        }
+        final late = completion['isLate'] == true;
+        setState(() => _isLateCompletion = late);
+        final lateReason = _lateReasonController.text.trim();
+        if (late && lateReason.isEmpty) {
+          NotificationService.showError('Isi alasan keterlambatan.');
+          return;
+        }
+
         // Enforce mandatory evidence: either a newly selected file or existing evidence on the activity
         final hasExistingEvidence = (activity.evidenceUrl != null && activity.evidenceUrl!.isNotEmpty) || (activity.evidencePath != null && activity.evidencePath!.isNotEmpty);
         if (_evidenceFile == null && !hasExistingEvidence) {
@@ -347,11 +379,40 @@ class _ActivityFormScreenState extends State<ActivityFormScreen> {
           return;
         }
 
+        if (completion['isNextShift'] == true) {
+          final confirmed = await showDialog<bool>(
+            context: context,
+            builder: (dialogContext) => AlertDialog(
+              title: const Text('Selesaikan aktivitas?'),
+              content: const Text(
+                'Aktivitas ini akan tercatat sebagai TERLAMBAT. '
+                'Alasan keterlambatan akan dikirim bersama aktivitas.',
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(dialogContext, false),
+                  child: const Text('Batal'),
+                ),
+                TextButton(
+                  onPressed: () => Navigator.pop(dialogContext, true),
+                  child: const Text('Selesaikan'),
+                ),
+              ],
+            ),
+          );
+          if (!mounted || confirmed != true) return;
+        }
+
         // UPLOAD EVIDENCE FIRST (before clocking out) - only upload if user selected a new file
         if (_evidenceFile != null) {
           try {
             print('DEBUG _handleSubmit: Uploading evidence BEFORE clock-out');
-            await provider.uploadEvidence(widget.activityId!, _evidenceFile!);
+            final uploaded = await provider.uploadEvidence(widget.activityId!, _evidenceFile!);
+            if (!mounted) return;
+            if (uploaded == null) {
+              NotificationService.showError(provider.error ?? 'Gagal mengunggah bukti dukung');
+              return;
+            }
             print('DEBUG _handleSubmit: Evidence uploaded successfully');
           } catch (e) {
             print('DEBUG _handleSubmit: Evidence upload failed: $e');
@@ -361,32 +422,27 @@ class _ActivityFormScreenState extends State<ActivityFormScreen> {
           }
         }
 
-        try {
-          await provider.clockOut(
-            widget.activityId!,
-            notes: _clockOutNotesController.text.trim().isEmpty ? null : _clockOutNotesController.text.trim(),
-          );
-        } catch (e) {
-          // If bypass is enabled, proceed optimistically
-          if (widget.bypassClockOutState) {
-            NotificationService.showInfo('Clock-out bypassed: $e');
-            Navigator.pop(context, true);
-            setState(() => _isSubmitting = false);
-            return;
-          } else {
-            rethrow;
-          }
-        }
-
-
+        final finished = await provider.clockOut(
+          widget.activityId!,
+          lateReason: late ? lateReason : null,
+          notes: _clockOutNotesController.text.trim().isEmpty ? null : _clockOutNotesController.text.trim(),
+        );
         if (!mounted) return;
+        if (finished == null || finished.status == ActivityStatus.cancelled) {
+          NotificationService.showError(
+            finished?.rejectionReason ?? provider.error ?? 'Gagal menyelesaikan aktivitas',
+          );
+          return;
+        }
         NotificationService.showSuccess('Aktivitas diselesaikan');
 
         // Do not pop: show the activity detail in the same form with verification status
         // Refresh the activity from server/provider to get verification payload
         final updated = await provider.getActivity(widget.activityId!);
-        _setVerificationFromActivity(updated);
+        if (!mounted) return;
+        _setVerificationFromActivity(updated ?? finished);
         setState(() {
+          _enrichedActivity = updated ?? finished;
           _showDetail = true;
           _forceReadOnly = true; // ensure the displayed form is read-only
           _isClockOut = false; // switch from clock-out mode to edit/detail mode
@@ -401,7 +457,7 @@ class _ActivityFormScreenState extends State<ActivityFormScreen> {
       if (!mounted) return;
       NotificationService.showError('Gagal: $e');
     } finally {
-      setState(() => _isSubmitting = false);
+      if (mounted) setState(() => _isSubmitting = false);
     }
   }
 
@@ -818,6 +874,10 @@ class _ActivityFormScreenState extends State<ActivityFormScreen> {
           readOnly: !isEditable,
         ),
         const SizedBox(height: 16),
+        if (!isEditable && editingActivity != null) ...[
+          ..._buildCompletedActivityDetails(editingActivity),
+          const SizedBox(height: 16),
+        ],
         // Show a Close button when not editable; otherwise show Save and optional Delete
         if (!isEditable) ...[
           SizedBox(
@@ -917,6 +977,78 @@ class _ActivityFormScreenState extends State<ActivityFormScreen> {
     );
   }
 
+  List<Widget> _buildCompletedActivityDetails(ActivityModel activity) {
+    final start = activity.startTime;
+    final end = activity.endTime;
+    final startText = DateFormat('dd MMM yyyy, HH:mm').format(start);
+    final sameDay = end != null && start.year == end.year &&
+        start.month == end.month && start.day == end.day;
+    final time = end == null
+        ? startText
+        : '$startText - ${DateFormat(sameDay ? 'HH:mm' : 'dd MMM yyyy, HH:mm').format(end)}';
+    final elapsed = end?.difference(start);
+    final minutes = elapsed != null && !elapsed.isNegative
+        ? elapsed.inMinutes
+        : activity.duration;
+    final duration = minutes == null
+        ? '—'
+        : minutes >= 60 && minutes % 60 == 0
+            ? '${minutes ~/ 60} jam'
+            : minutes >= 60
+                ? '${minutes ~/ 60} jam ${minutes % 60} menit'
+                : '$minutes menit';
+    final source = activity.evidenceUrl?.trim().isNotEmpty == true
+        ? activity.evidenceUrl
+        : activity.evidencePath;
+
+    Widget field(String label, String value) => Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(label, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w500)),
+          const SizedBox(height: 6),
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: Colors.grey.shade50,
+              border: Border.all(color: Colors.grey.shade300),
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: Text(value),
+          ),
+        ],
+      ),
+    );
+
+    return [
+      field('Waktu Aktivitas', time),
+      field(activity.lateReason == null ? 'Durasi' : 'Selang waktu sampai diselesaikan', duration),
+      if (activity.lateReason?.trim().isNotEmpty == true)
+        field('Terlambat · Alasan keterlambatan', activity.lateReason!),
+      ActivityLocationRow(location: activity.location),
+      if (activity.verifiedAt != null) ...[
+        const SizedBox(height: 12),
+        field('Diverifikasi pada', DateFormat('dd MMM yyyy, HH:mm').format(activity.verifiedAt!)),
+      ],
+      if (source != null && source.isNotEmpty) ...[
+        const SizedBox(height: 12),
+        const Text('Bukti Dukung', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w500)),
+        const SizedBox(height: 6),
+        ListTile(
+          contentPadding: EdgeInsets.zero,
+          leading: const Icon(Icons.insert_drive_file_outlined),
+          title: Text(Uri.tryParse(source)?.pathSegments.lastOrNull ?? source, maxLines: 2, overflow: TextOverflow.ellipsis),
+          trailing: const Icon(Icons.open_in_new),
+          onTap: () => Navigator.push(context, MaterialPageRoute(
+            builder: (_) => EvidenceViewer(source: source),
+          )),
+        ),
+      ],
+    ];
+  }
+
   // CLOCK IN FORM
   Widget _buildClockInForm() {
     final provider = context.watch<ActivityProvider>();
@@ -925,6 +1057,11 @@ class _ActivityFormScreenState extends State<ActivityFormScreen> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         const Text('Input Data Aktivitas', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
+        const SizedBox(height: 20),
+        if (widget.scheduledShift == null) ShiftTypeSelector(
+          value: _shiftType,
+          onChanged: _isSubmitting ? null : (shift) => setState(() => _shiftType = shift),
+        ),
         const SizedBox(height: 20),
         // Title Field
         CustomTextField(
@@ -1261,9 +1398,8 @@ class _ActivityFormScreenState extends State<ActivityFormScreen> {
                           File(local),
                           height: 150,
                           width: double.infinity,
-                          fit: BoxFit.cover,
+                          fit: BoxFit.contain,
                           cacheWidth: 400,
-                          cacheHeight: 300,
                           errorBuilder: (_, __, ___) => Container(
                             height: 150,
                             color: Colors.grey[300],
@@ -1613,6 +1749,20 @@ class _ActivityFormScreenState extends State<ActivityFormScreen> {
            const SizedBox(height: 20),
          ],
 
+         if (_isLateCompletion) ...[
+           const Text('Terlambat menyelesaikan aktivitas'),
+           const SizedBox(height: 8),
+           TextField(
+             controller: _lateReasonController,
+             maxLength: 500,
+             maxLines: 3,
+             decoration: const InputDecoration(
+               labelText: 'Alasan keterlambatan (wajib)',
+               border: OutlineInputBorder(),
+             ),
+           ),
+           const SizedBox(height: 16),
+         ],
          const Text('Bukti Dukung*', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
          const SizedBox(height: 12),
          Wrap(
@@ -1646,7 +1796,7 @@ class _ActivityFormScreenState extends State<ActivityFormScreen> {
                  children: [
                    ClipRRect(
                      borderRadius: BorderRadius.circular(8),
-                     child: Image.file(_evidenceFile!, height: 150, width: double.infinity, fit: BoxFit.cover, cacheWidth: 400, cacheHeight: 300),
+                     child: Image.file(_evidenceFile!, height: 150, width: double.infinity, fit: BoxFit.contain, cacheWidth: 400),
                    ),
                    const SizedBox(height: 8),
                    Row(
