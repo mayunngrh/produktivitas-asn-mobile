@@ -8,6 +8,7 @@ import '../../shared/widgets/app_logo.dart';
 import '../../shared/widgets/indonesian_phone_text.dart';
 import '../auth/login_screen.dart';
 import '../validator/validator_list_screen.dart';
+import 'change_password_screen.dart';
 
 class ProfileScreen extends StatefulWidget {
   const ProfileScreen({super.key});
@@ -17,7 +18,6 @@ class ProfileScreen extends StatefulWidget {
 }
 
 class _ProfileScreenState extends State<ProfileScreen> {
-
   @override
   void initState() {
     super.initState();
@@ -63,10 +63,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
                       const CircleAvatar(
                         radius: 40,
                         backgroundColor: AppColors.inputBg,
-                        child: Icon(Icons.person, size: 40, color: AppColors.primaryBlue),
+                        child: Icon(Icons.person,
+                            size: 40, color: AppColors.primaryBlue),
                       ),
                       const SizedBox(height: 16),
-
                       Text(
                         authProvider.userName,
                         style: AppTextStyles.h2,
@@ -76,7 +76,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
                         const SizedBox(height: 4),
                         Text(
                           authProvider.userJob,
-                          style: AppTextStyles.bodyRegular.copyWith(color: AppColors.primaryBlue),
+                          style: AppTextStyles.bodyRegular
+                              .copyWith(color: AppColors.primaryBlue),
                           textAlign: TextAlign.center,
                         ),
                       ],
@@ -88,22 +89,26 @@ class _ProfileScreenState extends State<ProfileScreen> {
                           textAlign: TextAlign.center,
                         ),
                       ],
-
                       const SizedBox(height: 24),
                       const Divider(),
-
-                      _buildProfileTile(Icons.email_outlined, authProvider.userEmail),
+                      _buildProfileTile(
+                          Icons.email_outlined, authProvider.userEmail),
                       Padding(
                         padding: const EdgeInsets.symmetric(vertical: 12),
                         child: Row(
                           children: [
-                            const Icon(Icons.phone_outlined, color: AppColors.textGray, size: 20),
+                            const Icon(Icons.phone_outlined,
+                                color: AppColors.textGray, size: 20),
                             const SizedBox(width: 16),
-                            Expanded(child: IndonesianPhoneText(phone: authProvider.userPhone, style: AppTextStyles.bodyRegular)),
+                            Expanded(
+                                child: IndonesianPhoneText(
+                                    phone: authProvider.userPhone,
+                                    style: AppTextStyles.bodyRegular)),
                           ],
                         ),
                       ),
-                      _buildProfileTile(Icons.badge_outlined, "NIP: ${authProvider.userNip}"),
+                      _buildProfileTile(
+                          Icons.badge_outlined, "NIP: ${authProvider.userNip}"),
                     ],
                   ),
                 ),
@@ -125,12 +130,30 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   ),
                   child: Column(
                     children: [
+                      _buildMenuTile(
+                        context,
+                        icon: Icons.lock_outline,
+                        title: 'Ganti Password',
+                        subtitle: 'Perbarui password akun Anda',
+                        onTap: () => Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                                builder: (_) => const ChangePasswordScreen())),
+                      ),
                       // Show Validator menu only if user's job type suggests validator role
                       if (authProvider.userJobType.toLowerCase() != '-' &&
-                          (authProvider.userJobType.toLowerCase().contains('verif') ||
-                              authProvider.userJobType.toLowerCase().contains('assess') ||
-                              authProvider.userJobType.toLowerCase().contains('validator') ||
-                              authProvider.userJobType.toLowerCase().contains('valid')))
+                          (authProvider.userJobType
+                                  .toLowerCase()
+                                  .contains('verif') ||
+                              authProvider.userJobType
+                                  .toLowerCase()
+                                  .contains('assess') ||
+                              authProvider.userJobType
+                                  .toLowerCase()
+                                  .contains('validator') ||
+                              authProvider.userJobType
+                                  .toLowerCase()
+                                  .contains('valid')))
                         _buildMenuTile(
                           context,
                           icon: Icons.check_circle_outline,
@@ -139,7 +162,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
                           onTap: () {
                             Navigator.push(
                               context,
-                              MaterialPageRoute(builder: (_) => const ValidatorListScreen()),
+                              MaterialPageRoute(
+                                  builder: (_) => const ValidatorListScreen()),
                             );
                           },
                         ),
@@ -157,10 +181,11 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     // Logout from auth provider
                     await context.read<AuthProvider>().logout();
 
-                    if (mounted) {
+                    if (context.mounted) {
                       Navigator.pushAndRemoveUntil(
                         context,
-                        MaterialPageRoute(builder: (context) => const LoginScreen()),
+                        MaterialPageRoute(
+                            builder: (context) => const LoginScreen()),
                         (route) => false,
                       );
                     }
@@ -200,31 +225,34 @@ class _ProfileScreenState extends State<ProfileScreen> {
     required String subtitle,
     required VoidCallback onTap,
   }) {
-    return ListTile(
-      leading: Container(
-        padding: const EdgeInsets.all(8),
-        decoration: BoxDecoration(
-          color: AppColors.primary.withValues(alpha: 0.1),
-          borderRadius: BorderRadius.circular(8),
+    return Material(
+      color: Colors.transparent,
+      child: ListTile(
+        leading: Container(
+          padding: const EdgeInsets.all(8),
+          decoration: BoxDecoration(
+            color: AppColors.primary.withValues(alpha: 0.1),
+            borderRadius: BorderRadius.circular(8),
+          ),
+          child: Icon(icon, color: AppColors.primary, size: 24),
         ),
-        child: Icon(icon, color: AppColors.primary, size: 24),
-      ),
-      title: Text(
-        title,
-        style: const TextStyle(
-          fontWeight: FontWeight.w600,
-          fontSize: 14,
+        title: Text(
+          title,
+          style: const TextStyle(
+            fontWeight: FontWeight.w600,
+            fontSize: 14,
+          ),
         ),
-      ),
-      subtitle: Text(
-        subtitle,
-        style: TextStyle(
-          fontSize: 12,
-          color: Colors.grey[600],
+        subtitle: Text(
+          subtitle,
+          style: TextStyle(
+            fontSize: 12,
+            color: Colors.grey[600],
+          ),
         ),
+        trailing: const Icon(Icons.arrow_forward_ios, size: 16),
+        onTap: onTap,
       ),
-      trailing: const Icon(Icons.arrow_forward_ios, size: 16),
-      onTap: onTap,
     );
   }
 }

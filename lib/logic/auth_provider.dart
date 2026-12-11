@@ -106,7 +106,6 @@ class AuthProvider extends ChangeNotifier {
       _userTppValue = _userTppValue; // keep previous if parsing fails
     }
 
-    print("DEBUG: Mapped userJobType: $_userJobType");
   }
 
   // ---------------------------------------------------------------------------
@@ -167,7 +166,7 @@ class AuthProvider extends ChangeNotifier {
       }
       notifyListeners();
     } catch (e) {
-      print("Refresh Error: $e");
+      // Keep the existing profile when refresh fails.
     }
   }
 
@@ -176,7 +175,6 @@ class AuthProvider extends ChangeNotifier {
   // ---------------------------------------------------------------------------
 
   Future<void> _fetchFullUserDetails(String id, {String? token}) async {
-    print("DEBUG: Fetching full details from /users/$id");
 
     // Call the specific endpoint
     final response = await _apiService.getUserById(id, token: token);
@@ -225,7 +223,6 @@ class AuthProvider extends ChangeNotifier {
 
   void _handleError(String title, Object e) {
     _error = "$title: $e";
-    print(_error);
   }
 
   Future<void> logout() async {
@@ -237,6 +234,11 @@ class AuthProvider extends ChangeNotifier {
     notifyListeners();
   }
 
+  Future<void> changePassword(String currentPassword, String newPassword) async {
+    await _apiService.changePassword(currentPassword, newPassword);
+    await logout();
+  }
+
   // ---------------------------------------------------------------------------
   // 5. SESSION RESTORATION
   // ---------------------------------------------------------------------------
@@ -245,7 +247,6 @@ class AuthProvider extends ChangeNotifier {
   /// Returns true if session was successfully restored, false otherwise.
   Future<bool> restoreSession() async {
     try {
-      print('DEBUG restoreSession: Attempting to restore session from stored token...');
 
       // Fetch profile using existing token (Dio interceptor auto-attaches it)
       final profileRes = await _apiService.getProfile();
@@ -253,21 +254,17 @@ class AuthProvider extends ChangeNotifier {
       final id = (profileData['id'] ?? profileData['userId'])?.toString();
 
       if (id == null) {
-        print('DEBUG restoreSession: No user ID found in profile response');
         return false;
       }
 
-      print('DEBUG restoreSession: Found user ID: $id, fetching full details...');
 
       // Fetch full user details
       await _fetchFullUserDetails(id);
 
       _isAuthenticated = true;
-      print('DEBUG restoreSession: Session restored successfully for user $_userName ($_userId)');
       notifyListeners();
       return true;
     } catch (e) {
-      print('DEBUG restoreSession: Failed to restore session: $e');
       // Token might be expired or invalid; clear it
       _isAuthenticated = false;
       _userId = null;

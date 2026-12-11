@@ -1,17 +1,16 @@
 import 'dart:io';
+import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:intl/intl.dart';
 import 'package:syncfusion_flutter_pdfviewer/pdfviewer.dart';
-import 'package:dio/dio.dart';
 import 'package:path_provider/path_provider.dart';
-import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../../logic/activity_provider.dart';
 import '../../../data/models/activity_model.dart';
 import '../../../data/models/validator_activity_model.dart';
 import '../../../core/services/notification_service.dart';
-import '../../../core/config/app_config.dart';
+import '../../../core/utils/evidence_access.dart';
 
 class VerificationFormScreen extends StatefulWidget {
   final String activityId;
@@ -204,39 +203,13 @@ class _VerificationFormScreenState extends State<VerificationFormScreen> {
       final displayName = fileName ?? url.split('/').last;
       final filePath = '${directory.path}/$displayName';
 
-      // Create Dio instance
-      // NOTE: Object storage URLs are public and don't require authentication
-      // Don't send Authorization header to storage server, it may return 401
-      final dio = Dio();
-
-      final isApiOrigin = Uri.parse(url).origin == Uri.parse(AppConfig.baseUrl).origin;
-      if (isApiOrigin) {
-        final token = await const FlutterSecureStorage().read(key: 'auth_token');
-        if (token != null) {
-          dio.options.headers['Authorization'] = 'Bearer $token';
-        }
-      }
-
-      print('📥 DEBUG _downloadFile: Starting download from $url');
-      print('   Save path: $filePath');
-
-      await dio.download(
-        url,
-        filePath,
-        onReceiveProgress: (received, total) {
-          if (total != -1) {
-            final progress = (received / total * 100).toStringAsFixed(0);
-            print('📥 Download progress: $progress%');
-          }
-        },
-      );
+      final bytes = await loadPrivateEvidence(url);
+      await File(filePath).writeAsBytes(bytes);
 
       if (!mounted) return;
       NotificationService.showSuccess('File berhasil diunduh ke Downloads');
-      print('✅ File downloaded to: $filePath');
     } catch (e) {
       if (!mounted) return;
-      print('❌ Download error: $e');
       NotificationService.showError('Gagal mengunduh file: $e');
     }
   }
@@ -677,7 +650,7 @@ class EvidenceViewer extends StatelessWidget {
     this.onDownload,
   });
 
-  bool get _isNetwork => source.startsWith('http://') || source.startsWith('https://');
+  bool get _isNetwork => source.startsWith('/activity/') || source.startsWith('http://') || source.startsWith('https://');
 
   static bool _isPdf(String s) {
     final lower = s.toLowerCase();
@@ -687,6 +660,18 @@ class EvidenceViewer extends StatelessWidget {
   static bool _isImage(String s) {
     final lower = s.toLowerCase();
     return lower.endsWith('.jpg') || lower.endsWith('.jpeg') || lower.endsWith('.png') || lower.endsWith('.gif') || lower.endsWith('.webp') || lower.endsWith('.bmp');
+  }
+
+  Future<void> _download(String fileName) async {
+    try {
+      final directory = await getDownloadsDirectory();
+      if (directory == null) throw Exception('Folder Download tidak tersedia');
+      final bytes = await loadPrivateEvidence(source);
+      await File('${directory.path}/$fileName').writeAsBytes(bytes);
+      NotificationService.showSuccess('File berhasil diunduh ke Downloads');
+    } catch (_) {
+      NotificationService.showError('Gagal mengunduh bukti. Muat ulang aktivitas dan coba lagi.');
+    }
   }
 
   @override
@@ -705,11 +690,11 @@ class EvidenceViewer extends StatelessWidget {
         title: const Text('Bukti', style: TextStyle(color: Colors.white)),
         actions: [
           // Show download button only for non-image files
-          if (!isImage && onDownload != null)
+          if (!isImage && _isNetwork)
             IconButton(
               icon: const Icon(Icons.download, color: Colors.white),
               tooltip: 'Unduh File',
-              onPressed: () => onDownload!(source, fileName),
+              onPressed: () => onDownload != null ? onDownload!(source, fileName) : _download(fileName),
             ),
         ],
       ),
@@ -719,7 +704,14 @@ class EvidenceViewer extends StatelessWidget {
               if (isPdf) {
                 // Use the PDF viewer for PDFs
                 if (_isNetwork) {
-                  return SfPdfViewer.network(source);
+                  return FutureBuilder<Uint8List>(
+                    future: loadPrivateEvidence(source),
+                    builder: (context, snapshot) {
+                      if (snapshot.hasError) return const _EvidenceError();
+                      if (!snapshot.hasData) return const CircularProgressIndicator();
+                      return SfPdfViewer.memory(snapshot.data!);
+                    },
+                  );
                 } else {
                   return SfPdfViewer.file(File(source));
                 }
@@ -732,11 +724,14 @@ class EvidenceViewer extends StatelessWidget {
                   minScale: 0.5,
                   maxScale: 4,
                   child: _isNetwork
-                      ? Image.network(
-                    source,
-                    fit: BoxFit.contain,
-                    cacheWidth: 1600,
-                    errorBuilder: (context, error, stack) => const _EvidenceError(),
+                      ? FutureBuilder<Uint8List>(
+                    future: loadPrivateEvidence(source),
+                    builder: (context, snapshot) {
+                      if (snapshot.hasError) return const _EvidenceError();
+                      if (!snapshot.hasData) return const CircularProgressIndicator();
+                      return Image.memory(snapshot.data!, fit: BoxFit.contain, cacheWidth: 1600,
+                        errorBuilder: (context, error, stack) => const _EvidenceError());
+                    },
                   )
                       : Image.file(
                     File(source),

@@ -1,11 +1,13 @@
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:intl/intl.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:file_picker/file_picker.dart';
-import 'package:syncfusion_flutter_pdfviewer/pdfviewer.dart';
+import '../verification/verification_form_screen.dart';
+import '../../../core/utils/evidence_access.dart';
 
 import '../../../core/config/app_config.dart';
 import '../../../core/utils/evidence_image.dart';
@@ -178,81 +180,10 @@ class _ActivityDetailScreenState extends State<ActivityDetailScreen> {
   }
 
   void _viewEvidence(ActivityModel activity) {
-    final local = activity.evidencePath;
-    final url = activity.evidenceUrl;
-    showDialog(
-      context: context,
-      builder: (context) => Dialog(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            AppBar(
-              title: const Text('Bukti Aktivitas'),
-              automaticallyImplyLeading: false,
-              actions: [
-                IconButton(
-                  icon: const Icon(Icons.close),
-                  onPressed: () => Navigator.pop(context),
-                ),
-              ],
-            ),
-            // If evidence is a PDF (local path or network), use PDF viewer
-            if (_isPdfEvidence(local, url))
-              // Show local file if available, otherwise network
-              if (local != null)
-                SizedBox(
-                  height: 600,
-                  child: SfPdfViewer.file(File(local)),
-                )
-              else
-                SizedBox(
-                  height: 600,
-                  child: SfPdfViewer.network(url!),
-                )
-            else if (local != null && _isImageEvidence(local))
-              Flexible(
-                child: Image.file(
-                  File(local),
-                  fit: BoxFit.contain,
-                  cacheWidth: 1600,
-                ),
-              )
-            else if (url != null && _isImageEvidence(url))
-              Flexible(
-                child: Image.network(
-                  url,
-                  fit: BoxFit.contain,
-                  cacheWidth: 1600,
-                  loadingBuilder: (context, child, loadingProgress) {
-                    if (loadingProgress == null) return child;
-                    return const Center(child: CircularProgressIndicator());
-                  },
-                  errorBuilder: (context, error, stackTrace) {
-                    return const Padding(
-                      padding: EdgeInsets.all(16.0),
-                      child: Text('Gagal memuat bukti'),
-                    );
-                  },
-                ),
-              )
-            else
-              Padding(
-                padding: const EdgeInsets.all(16.0),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    const Icon(Icons.insert_drive_file, size: 48),
-                    const SizedBox(height: 12),
-                    Text((local ?? url ?? '').split('/').last),
-                  ],
-                ),
-              ),
-          ],
-        ),
-      ),
-    );
+    final source = activity.evidencePath ?? activity.evidenceUrl;
+    if (source == null) return;
+    Navigator.of(context).push(MaterialPageRoute(builder: (_) => EvidenceViewer(source: source)));
   }
-
 
   @override
   Widget build(BuildContext context) {
@@ -510,14 +441,13 @@ class _ActivityDetailScreenState extends State<ActivityDetailScreen> {
                                       cacheWidth: 400,
                                     );
                                   }
-                                  return Image.network(
-                                    url!,
-                                    width: double.infinity,
-                                    height: 200,
-                                    fit: BoxFit.contain,
-                                    cacheWidth: 400,
-                                    errorBuilder: (context, error, stackTrace) {
-                                      return const Center(child: Text('Gagal memuat bukti'));
+                                  return FutureBuilder<Uint8List>(
+                                    future: loadPrivateEvidence(url!),
+                                    builder: (context, snapshot) {
+                                      if (snapshot.hasError) return const Center(child: Text('Gagal memuat bukti'));
+                                      if (!snapshot.hasData) return const Center(child: CircularProgressIndicator());
+                                      return Image.memory(snapshot.data!, width: double.infinity, height: 200,
+                                        fit: BoxFit.contain, cacheWidth: 400);
                                     },
                                   );
                                 }
@@ -657,24 +587,4 @@ class _ActivityDetailScreenState extends State<ActivityDetailScreen> {
   }
 
 
-  // Helper: detect if the evidence is a PDF by extension or by URL
-  static bool _isPdfEvidence(String? localPath, String? url) {
-    final pdfExtensions = ['.pdf'];
-    if (localPath != null) {
-      final lower = localPath.toLowerCase();
-      return pdfExtensions.any((ext) => lower.endsWith(ext));
-    }
-    if (url != null) {
-      final lower = url.toLowerCase();
-      return pdfExtensions.any((ext) => lower.endsWith(ext));
-    }
-    return false;
-  }
-
-  // Helper: detect if the evidence is an image by extension
-  static bool _isImageEvidence(String? path) {
-    if (path == null) return false;
-    final lower = path.toLowerCase();
-    return lower.endsWith('.jpg') || lower.endsWith('.jpeg') || lower.endsWith('.png') || lower.endsWith('.gif') || lower.endsWith('.webp') || lower.endsWith('.bmp');
-  }
 }

@@ -35,30 +35,9 @@ class ApiService {
           options.headers['Accept'] = 'application/json';
         }
 
-        // Debug: log outgoing request info (redact Authorization value)
-        try {
-          final redactedHeaders = Map.of(options.headers);
-          if (redactedHeaders.containsKey('Authorization')) {
-            redactedHeaders['Authorization'] = 'REDACTED';
-          }
-          print('➡️ HTTP ${options.method} ${options.path}');
-          print('   Headers: $redactedHeaders');
-          // Print body if present (avoid large binary prints)
-          if (options.data != null) {
-            try {
-              print('   Body: ${options.data}');
-            } catch (_) {}
-          }
-        } catch (_) {}
-
         return handler.next(options);
       },
       onResponse: (response, handler) {
-        // Debug: log incoming response for easier diagnosis
-        try {
-          print('⬅️ HTTP ${response.statusCode} ${response.requestOptions.method} ${response.requestOptions.path}');
-          print('   Response data: ${response.data}');
-        } catch (_) {}
         return handler.next(response);
       },
       onError: (DioException e, handler) async {
@@ -67,13 +46,6 @@ class ApiService {
           await _storage.delete(key: 'auth_token');
           // Optional: You could trigger a navigation to Login screen here via a global key
         }
-
-        // Debug: log error info
-        try {
-          print('❌ HTTP ERROR ${e.response?.statusCode} ${e.requestOptions.method} ${e.requestOptions.path}');
-          print('   Error message: ${e.message}');
-          print('   Response body: ${e.response?.data}');
-        } catch (_) {}
 
         return handler.next(e);
       },
@@ -100,16 +72,12 @@ class ApiService {
           ? Map<String, dynamic>.from(raw.first as Map)
           : Map<String, dynamic>.from(raw as Map);
 
-      print("DEBUG LOGIN RESPONSE: $normalized");
 
       // Check for 'token' OR 'access_token'
       final token = normalized['token'] ?? normalized['access_token'];
 
       if (token != null) {
         await _storage.write(key: 'auth_token', value: token);
-        print("DEBUG: Token saved successfully!");
-      } else {
-        print("DEBUG: Token was NULL! Check the key name.");
       }
 
       return normalized;
@@ -120,11 +88,22 @@ class ApiService {
 
   Future<void> logout() async {
     try {
-      await _dio.post('/logout'); // Optional: Tell server to blacklist token
+      await _dio.post('/auth/logout');
     } catch (e) {
       // Ignore network error on logout
     } finally {
       await _storage.delete(key: 'auth_token');
+    }
+  }
+
+  Future<void> changePassword(String currentPassword, String newPassword) async {
+    try {
+      await _dio.post('/auth/change-password', data: {
+        'currentPassword': currentPassword,
+        'newPassword': newPassword,
+      });
+    } on DioException catch (e) {
+      throw _handleError(e);
     }
   }
 
@@ -163,27 +142,16 @@ class ApiService {
 
   Future<Map<String, dynamic>> getInstansi(String instansiId) async {
     try {
-      print('═══════════════════════════════════════');
-      print('🔵 ApiService.getInstansi CALLED');
-      print('   Endpoint: GET /instansi/$instansiId');
 
       final response = await _dio.get('/instansi/$instansiId');
 
-      print('✅ ApiService.getInstansi: Got response');
-      print('   Status code: ${response.statusCode}');
-      print('   Response type: ${response.data.runtimeType}');
 
       // Normalize response: handle both List and Map responses
       final rawData = response.data;
-      print('   Raw data: $rawData');
 
       if (rawData is List) {
         if (rawData.isNotEmpty && rawData.first is Map) {
           final result = Map<String, dynamic>.from(rawData.first as Map);
-          print('✅ ApiService.getInstansi: Returning first item from List');
-          print('   Result keys: ${result.keys.toList()}');
-          print('   workdays: ${result['workdays']}');
-          print('═══════════════════════════════════════');
           return result;
         }
         throw Exception('Server returned empty list or invalid data structure');
@@ -191,33 +159,17 @@ class ApiService {
         // Check if wrapped in 'data' key
         if (rawData.containsKey('data') && rawData['data'] is Map) {
           final result = Map<String, dynamic>.from(rawData['data'] as Map);
-          print('✅ ApiService.getInstansi: Returning unwrapped data');
-          print('   Result keys: ${result.keys.toList()}');
-          print('   workdays: ${result['workdays']}');
-          print('═══════════════════════════════════════');
           return result;
         }
         // Return Map directly if not wrapped
         final result = Map<String, dynamic>.from(rawData);
-        print('✅ ApiService.getInstansi: Returning Map directly');
-        print('   Result keys: ${result.keys.toList()}');
-        print('   workdays: ${result['workdays']}');
-        print('═══════════════════════════════════════');
         return result;
       }
 
       throw Exception('Unexpected response format: ${rawData.runtimeType}');
     } on DioException catch (e) {
-      print('❌ ApiService.getInstansi: DioException');
-      print('   Status: ${e.response?.statusCode}');
-      print('   Message: ${e.message}');
-      print('   Response body: ${e.response?.data}');
-      print('═══════════════════════════════════════');
       throw _handleError(e);
-    } catch (e, stackTrace) {
-      print('❌ ApiService.getInstansi: Unexpected error: $e');
-      print('   Stack trace: $stackTrace');
-      print('═══════════════════════════════════════');
+    } catch (e) {
       rethrow;
     }
   }
@@ -289,12 +241,6 @@ class ApiService {
         endpoint = '/asn/work-plan/user/$userId';
       }
 
-      print('═══════════════════════════════════════');
-      print('GET WORKPLANS REQUEST:');
-      print('Endpoint: GET $endpoint');
-      print('userId: $userId');
-      print('page: $page, limit: $limit');
-      print('═══════════════════════════════════════');
 
       final queryParams = <String, dynamic>{};
       if (page != null) queryParams['page'] = page;
@@ -305,34 +251,21 @@ class ApiService {
         queryParameters: queryParams.isNotEmpty ? queryParams : null,
       );
 
-      print('═══════════════════════════════════════');
-      print('GET WORKPLANS RESPONSE:');
-      print('Status: ${response.statusCode}');
-      print('Response type: ${response.data.runtimeType}');
-      print('Response data: ${response.data}');
-      print('═══════════════════════════════════════');
 
       // Handle both array response and wrapped response
       if (response.data is List) {
         final result = List<Map<String, dynamic>>.from(response.data);
-        print('✅ Parsed ${result.length} workplans from List');
         return result;
       }
       if (response.data is Map) {
         final dataItem = response.data['data'];
         if (dataItem is List) {
           final result = List<Map<String, dynamic>>.from(dataItem);
-          print('✅ Parsed ${result.length} workplans from Map[data]');
           return result;
         }
       }
-      print('⚠️ No workplans found in response');
       return [];
     } on DioException catch (e) {
-      print('❌ GET WORKPLANS ERROR:');
-      print('Status: ${e.response?.statusCode}');
-      print('Message: ${e.message}');
-      print('Response: ${e.response?.data}');
       throw _handleError(e);
     }
   }
@@ -363,7 +296,6 @@ class ApiService {
       if (userId != null) queryParams['userId'] = userId;
       if (asnId != null) queryParams['asnId'] = asnId;
 
-      print('DEBUG getActivities: Query params: $queryParams');
       final response = await _dio.get('/activity', queryParameters: queryParams);
 
       // Handle both array response and wrapped response
@@ -439,23 +371,9 @@ class ApiService {
       }
 
       // DEBUG: Print the full payload being sent
-      print('═══════════════════════════════════════');
-      print('CLOCK-IN PAYLOAD DEBUG:');
-      print('Endpoint: POST /activity/clock-in');
-      print('Payload JSON: $data');
-      print('─────────────────────────────────────');
-      print('title: "${title}" (length: ${title.length})');
-      print('workPlanId: "${workPlanId}" (length: ${workPlanId.length})');
-      if (description != null) print('description: "${description}" (length: ${description.length})');
-      if (location != null) print('location: "${location}" (length: ${location.length})');
-      if (notes != null) print('notes: "${notes}" (length: ${notes.length})');
-      print('═══════════════════════════════════════');
 
       final response = await _dio.post('/activity/clock-in', data: data);
 
-      print('✅ CLOCK-IN SUCCESS: ${response.statusCode}');
-      print('Response type: ${response.data.runtimeType}');
-      print('Response data: ${response.data}');
 
       // Normalize response: handle both List and Map responses
       final rawData = response.data;
@@ -463,7 +381,6 @@ class ApiService {
       if (rawData is List) {
         // If server returns an array, take the first element
         if (rawData.isNotEmpty && rawData.first is Map) {
-          print('✅ Normalized List response to Map');
           return Map<String, dynamic>.from(rawData.first as Map);
         }
         throw Exception('Server returned empty list or invalid data structure');
@@ -483,19 +400,8 @@ class ApiService {
       throw Exception('Unexpected response format: ${rawData.runtimeType}');
     } on DioException catch (e) {
       // Enhanced error logging
-      print('═══════════════════════════════════════');
-      print('❌ CLOCK-IN ERROR:');
-      print('Status Code: ${e.response?.statusCode}');
-      print('Error Message: ${e.message}');
-      print('Response Data: ${e.response?.data}');
-      print('Request URL: ${e.requestOptions.uri}');
-      print('Request Method: ${e.requestOptions.method}');
-      print('Request Data: ${e.requestOptions.data}');
-      print('Request Headers: ${e.requestOptions.headers}');
-      print('═══════════════════════════════════════');
       throw _handleError(e);
     } catch (e) {
-      print('❌ UNEXPECTED ERROR in clockIn: $e');
       rethrow;
     }
   }
@@ -584,7 +490,6 @@ class ApiService {
     try {
       final evidence = await _prepareEvidencePart(file);
       final formData = FormData.fromMap({'file': evidence});
-      print('DEBUG uploadEvidence: Sending ${evidence.length} bytes');
 
       final response = await _dio.post(
         '/activity/$activityId/upload-evidence',
@@ -592,26 +497,20 @@ class ApiService {
         // Don't set Content-Type header manually - let Dio handle it with proper boundary
       );
 
-      print('DEBUG uploadEvidence: Response status=${response.statusCode}');
-      print('DEBUG uploadEvidence: Raw response type=${response.data.runtimeType}');
-      print('DEBUG uploadEvidence: Raw response data=${response.data}');
 
       // Normalize response: handle both List and Map responses
       final rawData = response.data;
 
       if (rawData is List) {
         if (rawData.isNotEmpty && rawData.first is Map) {
-          print('DEBUG uploadEvidence: Normalized List response');
           return Map<String, dynamic>.from(rawData.first as Map);
         }
         throw Exception('Server returned empty list or invalid data structure');
       } else if (rawData is Map) {
         if (rawData.containsKey('data') && rawData['data'] is Map) {
-          print('DEBUG uploadEvidence: Unwrapped data key');
           return Map<String, dynamic>.from(rawData['data'] as Map);
         }
         // Some backends return the updated activity directly without a 'data' wrapper
-        print('DEBUG uploadEvidence: Returning Map directly (no data wrapper)');
         return Map<String, dynamic>.from(rawData);
       }
 
@@ -622,22 +521,9 @@ class ApiService {
         throw Exception('File size exceeds server limit');
       }
 
-      print('❌ DEBUG uploadEvidence: DioException occurred');
-      print('   Status code: ${e.response?.statusCode}');
-      print('   Message: ${e.message}');
-      print('   Error type: ${e.type}');
-      print('   Request URL: ${e.requestOptions.uri}');
-      print('   Request method: ${e.requestOptions.method}');
-      print('   Request path: ${e.requestOptions.path}');
-      print('   Response body: ${e.response?.data}');
-      print('   Error: ${e.error}');
-      print('   Stack trace: ${e.stackTrace}');
 
       throw _handleError(e);
-    } catch (e, stackTrace) {
-      print('❌ DEBUG uploadEvidence: Unexpected exception');
-      print('   Error: $e');
-      print('   Stack trace: $stackTrace');
+    } catch (e) {
       rethrow;
     }
   }
@@ -656,21 +542,15 @@ class ApiService {
   // Returns ranking data: { activityRank, activityTotal, productivityRank, productivityTotal }
   Future<Map<String, dynamic>> getActivityRanking({String period = 'monthly'}) async {
     try {
-      print("🔵 API: Fetching ranking for period=$period");
       final response = await _dio.get('/activity/stats/ranking', queryParameters: {
         'period': period, // weekly, monthly, yearly
       });
-      print("🔵 API: Raw response.data type: ${response.data.runtimeType}");
-      print("🔵 API: Raw response.data: ${response.data}");
       
       final result = response.data['data'] ?? response.data;
-      print("🔵 API: Normalized result: $result");
       return result;
     } on DioException catch (e) {
-      print("❌ API: DioError fetching ranking: ${e.message}");
       throw _handleError(e);
     } catch (e) {
-      print("❌ API: Error fetching ranking: $e");
       rethrow;
     }
   }
@@ -876,9 +756,6 @@ class ApiService {
     try {
       // Server expects a non-empty 'reason' string. Provide a default if missing.
       final payload = <String, dynamic>{'reason': (reason != null && reason.trim().isNotEmpty) ? reason.trim() : 'Disetujui'};
-      try {
-        print('DEBUG approveActivityValidator: payload=$payload');
-      } catch (_) {}
 
       final response = await _dio.post('/validator/activities/$activityId/approve', data: payload);
       return response.data['data'] ?? response.data;
@@ -891,33 +768,19 @@ class ApiService {
   Future<Map<String, dynamic>> rejectActivityValidator(String activityId, {required String reason}) async {
     try {
       // Debug: log what we're sending
-      try {
-        print('DEBUG rejectActivityValidator: activityId=$activityId');
-        print('DEBUG rejectActivityValidator: reason="$reason" (length=${reason.length})');
-      } catch (_) {}
 
       // Send JSON body — backend expects { "reason": "..." }
       final payload = {'reason': reason};
-      try {
-        print('DEBUG rejectActivityValidator: sending JSON payload: $payload');
-      } catch (_) {}
 
       final response = await _dio.post(
         '/validator/activities/$activityId/reject',
         data: payload,
       );
 
-      try {
-        print('DEBUG rejectActivityValidator: SUCCESS response status=${response.statusCode} body=${response.data}');
-      } catch (_) {}
 
       return response.data['data'] ?? response.data;
     } on DioException catch (e) {
       // Print server response for diagnosis
-      try {
-        print('DEBUG rejectActivityValidator: FAILED status=${e.response?.statusCode}');
-        print('DEBUG rejectActivityValidator: response body=${e.response?.data}');
-      } catch (_) {}
 
       throw _handleError(e);
     }
@@ -1005,37 +868,28 @@ class ApiService {
   // GET Rejection Reason for a single activity
   Future<Map<String, dynamic>> getActivityRejectionReason(String id) async {
     try {
-      print('🔵 API getActivityRejectionReason: Calling GET /activity/$id/rejection-reason');
       final response = await _dio.get('/activity/$id/rejection-reason');
-      print('✅ API getActivityRejectionReason: Got response status=${response.statusCode}');
       final rawData = response.data;
-      print('✅ API getActivityRejectionReason: Response data type=${rawData.runtimeType}, data=$rawData');
 
       if (rawData is List) {
         if (rawData.isNotEmpty && rawData.first is Map) {
           final result = Map<String, dynamic>.from(rawData.first as Map);
-          print('✅ API getActivityRejectionReason: Returning first item from List: $result');
           return result;
         }
         throw Exception('Server returned empty list or invalid data structure');
       } else if (rawData is Map) {
         if (rawData.containsKey('data') && rawData['data'] is Map) {
           final result = Map<String, dynamic>.from(rawData['data'] as Map);
-          print('✅ API getActivityRejectionReason: Returning data wrapper: $result');
           return result;
         }
         final result = Map<String, dynamic>.from(rawData);
-        print('✅ API getActivityRejectionReason: Returning Map directly: $result');
         return result;
       }
 
       throw Exception('Unexpected response format: ${rawData.runtimeType}');
     } on DioException catch (e) {
-      print('❌ API getActivityRejectionReason: DioException status=${e.response?.statusCode}, message=${e.message}');
-      print('❌ API getActivityRejectionReason: Response body=${e.response?.data}');
       throw _handleError(e);
     } catch (e) {
-      print('❌ API getActivityRejectionReason: Unexpected error: $e');
       rethrow;
     }
   }
@@ -1068,9 +922,6 @@ class ApiService {
 
   Exception _handleError(DioException e) {
     // ⚠️ PRINT THE REAL ERROR TO CONSOLE
-    print("DEBUG ERROR: ${e.message}");
-    print("DEBUG TYPE: ${e.type}");
-    print("DEBUG ERROR OBJECT: ${e.error}");
 
     // Timeout / connectivity
     if (e.type == DioExceptionType.connectionTimeout ||
@@ -1170,8 +1021,6 @@ class ApiService {
     required String period, // 'week', 'month', 'year'
   }) async {
     try {
-      print("🔵 API: Fetching current user rankings");
-      print("   period: $period");
 
       final queryParams = <String, dynamic>{
         'period': period,
@@ -1180,7 +1029,6 @@ class ApiService {
       final response = await _dio.get('/dashboard/rankings', queryParameters: queryParams);
       final raw = response.data;
 
-      print("🔵 API: Raw response: $raw");
 
       if (raw is Map<String, dynamic>) {
         return raw;
@@ -1188,10 +1036,8 @@ class ApiService {
 
       throw Exception('Unexpected response format: ${raw.runtimeType}');
     } on DioException catch (e) {
-      print("❌ API: DioError fetching current user rankings: ${e.message}");
       throw _handleError(e);
     } catch (e) {
-      print("❌ API: Error fetching current user rankings: $e");
       rethrow;
     }
   }

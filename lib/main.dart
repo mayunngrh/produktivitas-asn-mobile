@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -12,15 +14,10 @@ import 'ui/features/auth/splash_screen.dart';
 import 'core/services/notification_service.dart'; // <-- added import
 
 void main() {
-  debugPrint('');
-  debugPrint('🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀');
-  debugPrint('🚀    APP STARTING - LOGGING ENABLED     🚀');
-  debugPrint('🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀🚀');
-  debugPrint('');
-
-  final apiService = ApiService();
-
-  runApp(
+  if (kReleaseMode) debugPrint = (String? message, {int? wrapWidth}) {};
+  runZoned(() {
+    final apiService = ApiService();
+    runApp(
     // Wrap entire app in MultiProvider
     MultiProvider(
       providers: [
@@ -31,7 +28,10 @@ void main() {
       ],
       child: const ProductivityApp(),
     ),
-  );
+    );
+  }, zoneSpecification: kReleaseMode
+      ? ZoneSpecification(print: (self, parent, zone, message) {})
+      : null);
 }
 
 class ProductivityApp extends StatelessWidget {
