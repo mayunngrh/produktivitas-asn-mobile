@@ -4,7 +4,7 @@ import 'package:flutter/foundation.dart';
 /// Manages API base URLs and environment-specific settings
 class AppConfig {
   // Environment Type
-  static const Environment environment = Environment.staging;
+  static const Environment environment = Environment.production;
 
   // Base URLs
   // static const String productionBaseUrl = 'https://produktivitas-asn-production.up.railway.app';
